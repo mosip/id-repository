@@ -19,7 +19,7 @@ Local overrides (examples): `postgres`, `mock-service:8082`, `keymanager-service
 
 ## Refresh from an external mosip-config
 
-Copy the five files above from your `mosip-config` repo into this directory, then re-apply the compose URL/password overrides (see `LOCAL-DEV-SETUP.md` §3.2). Do not leave `api-internal.*.mosip.net` / cluster DB hosts in these files.
+Copy the five files above from your `mosip-config` repo into this directory, then re-apply the compose URL/password overrides (see [Configure the development environment](../../LOCAL-DEV-SETUP.md#configure-the-development-environment)). Do not leave `api-internal.*.mosip.net` / cluster DB hosts in these files.
 
 ## Host IDE / Maven
 

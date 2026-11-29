@@ -43,7 +43,7 @@ Local means: Docker deps + **host** `id-repository-service` on `:8090`. Tests do
 
 There is **no Keycloak**. Tokens come from WireMock.
 
-Full stack notes: [`id-repository/local-dev-setup/README.md`](../id-repository/local-dev-setup/README.md) (detail: [`LOCAL-DEV-SETUP.md`](../id-repository/local-dev-setup/LOCAL-DEV-SETUP.md)).
+See the [local development setup guide](../id-repository/local-dev-setup/LOCAL-DEV-SETUP.md) for the full stack setup.
 
 ### Step A — Build and start the service
 
@@ -133,6 +133,8 @@ cd id-repository/id-repository/local-dev-setup
 Verify: `curl.exe -s "http://localhost:8082/v1/masterdata/idschema/latest?schemaVersion=0"`
 
 ### Step C — Run api-test
+
+For handle-specific cases, see [Local ID schema](../id-repository/local-dev-setup/LOCAL-DEV-SETUP.md#switch-the-local-id-schema) to check the active schema or switch it before running the suite.
 
 Secrets default to local-dev values (`mosip123`, `local-dev-testrig-secret`, …). Optional override: copy `api-test/run-local.env.example` to gitignored `api-test/.env.local`.
 
