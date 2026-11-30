@@ -1,303 +1,764 @@
-# ID-Repository Local Development Setup
+# Local development setup for MOSIP ID Repository
 
-Run the consolidated **id-repository-service** on your laptop without the full MOSIP platform. Docker Compose starts Postgres, config-server, WireMock, MinIO, and keymanager. **id-repository-service runs on the host** via `run-idrepo-local.bat` / `run-idrepo-local.sh`.
+## Introduction
 
-> **Quick start:** [`README.md`](README.md) (clean Docker + host startup / wipe).  
-> **Agents:** stubs, restart order, failure modes → [`AGENTS.md`](AGENTS.md).
+This guide is for contributors who want to run and change
+`id-repository-service` on their own computer without the full MOSIP platform.
+Docker Compose runs the dependencies, and the Java application runs on the
+host. After setup, you can call the identity, VID, credential store, and
+credential request APIs, run unit and API tests, switch the local ID schema,
+and debug the service in an IDE.
 
----
-
-## What you get
+The local stack replaces IAM, PMS, UIN/VID/RID generators, WebSub, Data Share,
+and BioSDK with WireMock stubs. It is not a production deployment; for cluster
+installation, see the [deployment guide](../../deploy/idrepo/README.md).
 
 | Service | Host URL / port |
-|---------|-----------------|
-| **ID-Repository** | `http://localhost:8090` |
+|---|---|
+| **ID Repository** | `http://localhost:8090` |
 | PostgreSQL | `localhost:5455` |
 | Config Server | `http://localhost:51100/config` |
 | WireMock (IAM, PMS, UIN/VID/RID, WebSub, Data Share, BioSDK) | `http://localhost:8082` |
 | Key Manager | `http://localhost:8088/v1/keymanager` |
-| MinIO API / Console | `http://localhost:9000` / `9001` (`admin` / `minioadmin`) |
+| MinIO API / Console | `http://localhost:9000` / `9001` |
+| WebSub partner acknowledgment | `localhost:8085` |
 
-Auth filter is on (`mosip.auth.filter_disable=false`). Local IAM is static WireMock JWTs/JWKS (no Keycloak).
+## Choose a setup path
 
----
+| Setup path | Suitable for | Supported environments                                                                             | Instructions |
+|---|---|----------------------------------------------------------------------------------------------------|---|
+| Quick setup | Starting the standard local stack with the supplied scripts | macOS or Linux (Bash), Windows Command Prompt, with Git Bash or WSL for the first-time `prep` step | [Quick setup](#quick-setup) |
+| Manual setup | Building, configuring, or troubleshooting components one at a time | macOS, Linux, or Git Bash                                                                          | [Manual setup](#manual-setup) |
+| IDE run or debug (optional) | Running the service from the IDE, or pausing at breakpoints and stepping through it | IntelliJ IDEA or Visual Studio Code with JDK 21                                                    | [Run and debug in an IDE](#run-and-debug-in-an-ide-optional) |
 
-## Prerequisites
+All paths share [Get the source](#get-the-source),
+[Configure the development environment](#configure-the-development-environment),
+and [Verify the setup](#verify-the-setup). The IDE path starts after the
+Docker dependencies are running from either quick or manual setup.
 
-Install these tools before starting. Run the commands in a terminal to check
-that they are available.
+## System requirements
 
 | Tool | Requirement | Command to verify |
-|------|-------------|-------------------|
+|---|---|---|
 | Git | Installed | `git --version` |
 | JDK | Version 21 | `java -version` |
-| Maven | Version 3.9.x | `mvn -version` |
+| Maven | Version 3.9.6 or later | `mvn -version` |
 | Docker | Docker Desktop with Compose V2 | `docker --version` and `docker compose version` |
 | curl | Installed | `curl --version` |
 
-Start Docker Desktop before starting the dependencies. On Windows, use
-`curl.exe` if PowerShell treats `curl` as an alias.
+On Windows, use `curl.exe` if PowerShell treats `curl` as an alias.
 
-The local Key Manager uses a **PKCS12 keystore file** instead of an external
-HSM. The repository includes the keystore that matches the local database
-seed. Keep `keys/mosip-idrepo-ks.p12` when resetting the database; replacing
-it will prevent Key Manager from decrypting the seeded keys. See the
-[keystore guide](keys/README.md) for details.
+**Memory:** The Docker dependencies need memory in addition to the host Java
+process. If Docker Desktop is limited to 6 GB, start the dependencies with
+`./run-local-stack.sh up-low-mem`, which uses a low-memory overlay of about
+3 GB.
 
-For resource requirements and the low-memory option, see the
-[quick setup prerequisites](README.md#prerequisites).
+**Network:** First-time setup needs internet access to clone the repository,
+pull Docker images, and download Maven dependencies. After the images and
+build artifacts are available locally, you can start the stack and run smoke
+checks offline. Builds that download dependencies or refresh snapshots still
+need internet access. If `deps/additional_jars/kernel-ref-idobjectvalidator.jar`
+is missing, the setup script clones the `develop` branch of `mosip-ref-impl`
+and builds the JAR, which also needs internet access.
 
----
+## Before you begin
 
-## Choose a setup
+| Prerequisite | Requirement and purpose | How to obtain or verify |
+|---|---|---|
+| Docker Desktop | Must be running before you start the dependencies | `docker compose version` |
+| Git Bash or WSL (Windows only) | Runs `run-local-stack.sh prep` on the first run | `bash --version` |
+| Identity object validator JAR | `deps/additional_jars/kernel-ref-idobjectvalidator.jar` must be on the loader path at runtime. Quick setup prepares it. | [Validator JAR instructions](deps/additional_jars/README.md) |
+| Key Manager keystore | `keys/mosip-idrepo-ks.p12` is committed and paired with the database seed | [Keystore guide](keys/README.md) |
+| IntelliJ IDEA or VS Code (optional) | Only for running or debugging the service from an IDE | [Run and debug in an IDE](#run-and-debug-in-an-ide-optional) |
 
-For the standard script-driven setup, use the
-[quick setup](README.md#quick-setup).
+## Repository and service access
 
-Continue below for the manual setup. It explains the individual build,
-configuration, and startup steps for developers who need to customize or
-troubleshoot the environment.
+The repository is public, and no MOSIP accounts or service credentials are
+needed. The local stack supplies mock authentication through WireMock.
 
----
+## Get the source
 
-## Manual setup
+1. Clone the `develop` branch, where MOSIP integrates ongoing work. See the
+   [MOSIP Branching Strategy](https://github.com/mosip/mosip/wiki/Branching-Strategy)
+   for when to use a feature or release branch.
 
-Use these steps to build and start the components individually. If you
-already have the repository, begin at step 2.
+   ```bash
+   git clone --branch develop https://github.com/mosip/id-repository.git
+   cd id-repository
+   ```
 
-### 1. Clone the repository
+   If you already cloned the repository, run `git switch develop` from the
+   repository root.
 
-```bash
-# master/develop do not ship local-dev-setup yet — clone the consolidation branch
-# (or the release branch once this lands).
-git clone --branch IDREPO-1583-consolidate-idrepo-services https://github.com/mosip/id-repository.git
-cd id-repository
+2. Enter the local setup directory. Unless a step says otherwise, run later
+   commands from this directory.
+
+   ```bash
+   cd id-repository/local-dev-setup
+   ```
+
+## Configure the development environment
+
+The default configuration works without changes.
+
+| Purpose | Where |
+|---|---|
+| Host application (profiles `default,local`) | [`application-local.properties`](../id-repository-service/src/main/resources/application-local.properties) |
+| Container configuration served by Config Server | [`deps/mosip-config/`](deps/mosip-config/) |
+| Database users, salts, and Key Manager seed | [`deps/init.sql`](deps/init.sql) |
+| WireMock stubs | `deps/wiremock/` |
+| Key Manager keystore | `keys/mosip-idrepo-ks.p12` |
+
+The local Config Server uses the files in `deps/mosip-config/`; an external
+`mosip-config` checkout is not needed.
+
+```text
+local-dev-setup/
+├── LOCAL-DEV-SETUP.md        ← this guide
+├── AGENTS.md                 ← agent rules
+├── run-local-stack.sh        ← prep / up / wipe / smoke (bash)
+├── run-idrepo-local.bat|.sh  ← host JVM + wipe / test / sonar
+├── postman/                  ← local API collection and environment
+├── keys/                     ← local Key Manager keystore
+└── deps/
+    ├── docker-compose.yml    ← dependencies only
+    ├── init.sql
+    ├── additional_jars/      ← kernel-ref-idobjectvalidator.jar (loader.path)
+    ├── mosip-config/
+    ├── wiremock/             ← mappings and response files
+    ├── keymanager/           ← DDL + bootstrap
+    └── websub-partner-ack/
 ```
 
-### 2. Build the service
+### Configuration and secrets
 
-From the Git repository root:
+**Local API authentication:** `mosip.auth.filter_disable=false`
 
-```bash
-# Enter the Maven parent directory.
-cd id-repository
+This setting controls whether ID Repository checks who is calling its APIs and
+what they are allowed to do. The local setup uses `false` so you can test
+authentication and role permissions with WireMock test tokens.
 
-# Stop any host id-repository JVM first (Windows locks the fat jar during repackage).
-# Prefer -Dmaven.test.skip=true (skips compile+run of tests); -DskipTests also works.
-mvn -pl id-repository-service -am clean package -Dmaven.test.skip=true -Dgpg.skip=true
-```
+| Value | What happens |
+|---|---|
+| `false` | The authentication filter is enabled. Protected APIs require a valid token in the `Authorization` cookie. Endpoints that require a role also check that the caller has that role. |
+| `true` | The authentication filter is disabled and controller role checks are skipped. Requests can reach the API without a token. Do not use this value for the local setup. |
 
-The second `id-repository` directory is the Maven parent inside the cloned
-Git repository.
+See [Call the APIs](#call-the-apis) for how to get and use a WireMock test
+token.
 
-### 3. Prepare local files
+**Key Manager keystore:** The local Key Manager uses a PKCS12 keystore file
+instead of an external HSM. The committed `keys/mosip-idrepo-ks.p12` matches
+the static seed in `deps/init.sql`. Keep it when resetting the database;
+replacing it prevents Key Manager from decrypting the seeded keys.
 
-**Keystore:** The default Key Manager configuration uses the committed
-`keys/mosip-idrepo-ks.p12`, paired with the static seed in `deps/init.sql`.
-Keep this file across database wipes. If it is missing, restore the matching
-file; generating a new keystore will not work with the existing seed.
-See the [keystore guide](keys/README.md) for the alternative configuration.
+**Local databases:** PostgreSQL runs on `localhost:5455`. The users below are
+created by `deps/init.sql`; DDL comes from [`db_scripts/`](../../db_scripts/),
+and local salts 0–999 are seeded by `init.sql`.
 
-**Identity object validator:** The host application requires
-`deps/additional_jars/kernel-ref-idobjectvalidator.jar` at runtime. Obtain it
-as described in the [additional JARs guide](deps/additional_jars/README.md).
+| Database | Schema | App user |
+|---|---|---|
+| `mosip_idrepo` | `idrepo` | `idrepouser` |
+| `mosip_idmap` | `idmap` | `idmapuser` |
+| `mosip_credential` | `credential` | `credentialuser` |
+| `mosip_keymgr` | `keymgr` | `keymgruser` |
 
-**WireMock:** The local dependency stack uses the supplied HTTP stubs; no
-separate WireMock extension JAR is required.
+> The keystore, database, and MinIO passwords in `local-dev-setup` are
+> local test values defined in the committed configuration. Do not reuse them
+> in any shared environment, and do not commit personal credentials, tokens,
+> or private keys.
 
-### 4. Start the dependencies and application
+### Prepare dependencies and services
 
-From the Maven parent directory used in step 2, start the dependencies:
+#### Quick setup
 
-```bash
-cd local-dev-setup/deps
-docker compose up -d --remove-orphans
-docker compose ps
-```
+1. Start Docker Desktop.
+2. On Windows only, on the first run, prepare the validator JAR from Git Bash
+   or WSL:
 
-Wait for the dependencies to become healthy. Then start the host application
-using one of the options in [Host run](#host-run).
+   ```bash
+   bash run-local-stack.sh prep
+   ```
 
-### 5. Smoke checks
+   On macOS and Linux, the `up` command in [Start the project](#start-the-project)
+   runs this step for you.
+
+#### Manual setup
+
+1. Build the service from the Maven parent directory (the `id-repository/`
+   folder inside the Git repository):
+
+   ```bash
+   cd ..
+   mvn -pl id-repository-service -am clean package -DskipTests -Dgpg.skip=true
+   ```
+
+   Expect `BUILD SUCCESS` and a JAR at
+   `id-repository-service/target/id-repository-service-*.jar`.
+
+2. Check that `local-dev-setup/keys/mosip-idrepo-ks.p12` exists. If it is
+   missing, restore the matching file. See the [keystore guide](keys/README.md)
+   for the alternative configuration.
+
+3. Check that `local-dev-setup/deps/additional_jars/kernel-ref-idobjectvalidator.jar`
+   exists. If it does not, follow the
+   [validator JAR instructions](deps/additional_jars/README.md).
+
+The local dependency stack uses the supplied WireMock stubs; no separate
+WireMock extension JAR is required.
+
+## Start the project
+
+### Quick setup
+
+1. Start the Docker dependencies. The script prepares the required files and
+   starts PostgreSQL and Config Server, then Key Manager, WireMock, MinIO, and
+   the WebSub acknowledgment service. Existing volumes are kept.
+
+   macOS / Linux / Git Bash:
+
+   ```bash
+   ./run-local-stack.sh up
+   ```
+
+   Windows Command Prompt:
+
+   ```bat
+   run-idrepo-local.bat up
+   ```
+
+2. Build and start ID Repository on the host, outside Docker.
+
+   macOS / Linux / Git Bash:
+
+   ```bash
+   ./run-idrepo-local.sh run
+   ```
+
+   Windows Command Prompt:
+
+   ```bat
+   run-idrepo-local.bat run
+   ```
+
+   The batch file uses the Windows JDK and Maven. Leave the application
+   running in its terminal. Logs are written to `.local/logs/`.
+
+### Manual setup
+
+1. From the Maven parent directory, start the Docker dependencies and wait for
+   them to become healthy:
+
+   ```bash
+   cd local-dev-setup/deps
+   docker compose up -d --remove-orphans
+   docker compose ps
+   ```
+
+2. Return to the Maven parent directory and start the application:
+
+   ```bash
+   cd ../..
+   java \
+     --add-opens java.base/java.lang=ALL-UNNAMED \
+     --add-opens java.base/java.lang.reflect=ALL-UNNAMED \
+     --add-opens java.base/java.io=ALL-UNNAMED \
+     -Dloader.path="$PWD/local-dev-setup/deps/additional_jars/kernel-ref-idobjectvalidator.jar" \
+     -Dspring.cloud.config.uri=http://localhost:51100/config \
+     -Dspring.config.import=configserver:http://localhost:51100/config \
+     -Dspring.cloud.config.label=develop \
+     -Dspring.profiles.active=default,local \
+     -Dspring.cloud.config.override-none=true \
+     -Dspring.cloud.loadbalancer.enabled=false \
+     -Dserver.port=8090 \
+     -jar "$(ls id-repository-service/target/id-repository-service-*.jar | grep -vE 'sources|javadoc')"
+   ```
+
+   The build also creates `-sources` and `-javadoc` JARs, so the command
+   selects the executable JAR. The application uses
+   `application-local.properties` to reach the dependencies on localhost.
+
+If startup fails, check the application output (or `.local/logs/` for the
+scripted path) and see [Troubleshooting](#troubleshooting).
+
+## Verify the setup
+
+A running Java process does not mean the service is ready. Wait for the
+following checks to pass.
+
+1. After the application starts, open a second terminal in the local setup
+   directory and run the smoke checks.
+
+   macOS / Linux / Git Bash:
+
+   ```bash
+   ./run-idrepo-local.sh smoke
+   ```
+
+   Windows Command Prompt:
+
+   ```bat
+   run-idrepo-local.bat smoke
+   ```
+
+2. Expect `All smoke checks passed.` If a check fails, note its name and see
+   [Troubleshooting](#troubleshooting).
+
+To run the same checks by hand (for example, after manual setup):
 
 ```bash
 curl -s http://localhost:8090/actuator/health
 curl -s http://localhost:8088/v1/keymanager/actuator/health
 curl -s http://localhost:8082/v1/idgenerator/uin
+curl -s http://localhost:8082/v1/ridgenerator/generate/rid/10001/10001
 curl -s "http://localhost:8082/v1/masterdata/idschema/latest?schemaVersion=0"
 ```
 
 | Check | Expect |
-|-------|--------|
-| id-repo / keymanager health | `"status":"UP"` |
+|---|---|
+| ID Repository / Key Manager health | `"status":"UP"` |
 | idgenerator UIN | JSON with a numeric `uin` |
+| ridgenerator RID | HTTP 200 with a generated RID |
 | idschema | HTTP 200 with `schemaJson` |
 
-### 5b. QA: switch Id Schema (optional)
+## Make a change and run checks
 
-For local QA against another handle layout (email array-handle, licenseNo, …),
-switch WireMock’s schema, then **restart** the host app:
+1. Edit the service code, then rebuild and restart it from the local setup
+   directory with `./run-idrepo-local.sh run` (or `run-idrepo-local.bat run`).
+   Rerun the [smoke checks](#verify-the-setup).
 
-```bash
-# From id-repository/local-dev-setup/
-./run-local-stack.sh idschema email-handle   # or: default | diff-handle
-./run-idrepo-local.sh stop && ./run-idrepo-local.sh run
-```
-
-Windows cmd:
-
-```bat
-bash run-local-stack.sh idschema email-handle
-run-idrepo-local.bat stop
-run-idrepo-local.bat run
-```
-
-Variants, verify curl, and api-test expectations:
-[ID schema guide](deps/wiremock/idschema/README.md) and
-[README — QA: test with a different Id Schema](README.md#qa-test-with-a-different-id-schema).
-
-### 6. Swagger / Add Identity
-
-For Swagger URLs, see [Swagger](README.md#swagger). For authentication
-guidance, see [Call the APIs](README.md#call-the-apis).
-
-1. Fetch a Verhoeff-valid UIN (do not invent digits — `IDR-IDC-002`):
+2. Run the JUnit unit tests in a separate terminal from the Git repository
+   root:
 
    ```bash
-   curl -s http://localhost:8082/v1/idgenerator/uin
-   curl -s http://localhost:8082/v1/ridgenerator/generate/rid/10001/10001
+   cd id-repository
+   mvn -pl id-repository-service -am test -Dgpg.skip=true
    ```
 
-2. Use that UIN in Add Identity.  
-3. Draft `?UIN=` only if that UIN already exists in `idrepo.uin`. Empty DB → Add Identity first, or omit `UIN`.
+   Expect `BUILD SUCCESS`. Start the tests only after any running build has
+   finished; another build in the same directory can delete files the tests
+   need. If that happens, let the build finish and rerun the tests.
 
----
+3. Run the local API smoke suite while the application and dependencies are
+   running. From the Git repository root:
 
-## Local data
+   macOS / Linux / Git Bash:
 
-Docker Compose keeps PostgreSQL and MinIO data in volumes between restarts.
-To reset the local environment, see
-[Start with empty local data](README.md#start-with-empty-local-data).
+   ```bash
+   cd api-test
+   ./run-local-smoke.sh smoke
+   ```
 
-Keep `keys/mosip-idrepo-ks.p12` when resetting the data. It must match the
-static Key Manager seed.
+   Windows Command Prompt:
 
----
+   ```bat
+   cd api-test
+   run-local-smoke.bat smoke
+   ```
 
-## Host run
+   For the full regression suite and report locations, see the
+   [API test guide](../../api-test/README.md). Some handle-specific tests need
+   a different [local ID schema](#switch-the-local-id-schema).
 
-After building the service and starting the dependencies, return from `deps/`
-to the Maven parent directory and run the application:
+Passing unit tests show that the code compiles and its unit behaviour is
+intact. Passing API smoke tests show that the running service handles real
+HTTP requests against the local dependencies. Neither replaces testing on a
+full MOSIP environment. For the contribution workflow, see the
+[MOSIP contribution guide](https://docs.mosip.io/1.2.0/community/code-contributions).
 
-```bash
-cd ../..
-java \
-  --add-opens java.base/java.lang=ALL-UNNAMED \
-  --add-opens java.base/java.lang.reflect=ALL-UNNAMED \
-  --add-opens java.base/java.io=ALL-UNNAMED \
-  -Dloader.path="$PWD/local-dev-setup/deps/additional_jars/kernel-ref-idobjectvalidator.jar" \
-  -Dspring.cloud.config.uri=http://localhost:51100/config \
-  -Dspring.config.import=configserver:http://localhost:51100/config \
-  -Dspring.cloud.config.label=develop \
-  -Dspring.profiles.active=default,local \
-  -Dspring.cloud.config.override-none=true \
-  -Dspring.cloud.loadbalancer.enabled=false \
-  -Dserver.port=8090 \
-  -jar id-repository-service/target/id-repository-service-1.4.1-SNAPSHOT.jar
+### Call the APIs
+
+Requests to protected endpoints require a WireMock test token. Without it,
+the service returns `KER-ATH-401` (`Authentication Failed`).
+
+1. Get a JWT from WireMock (`mosip-idrepo-client`, role `ID_REPOSITORY`):
+
+   ```bat
+   curl.exe -s -X POST "http://localhost:8082/v1/authmanager/authenticate/clientidsecretkey" ^
+     -H "Content-Type: application/json" ^
+     -d "{\"id\":\"string\",\"version\":\"string\",\"requesttime\":\"2026-10-13T12:00:00.000Z\",\"metadata\":{},\"request\":{\"clientId\":\"mosip-idrepo-client\",\"secretKey\":\"local-secret\",\"appId\":\"idrepo\"}}"
+   ```
+
+   Copy `response.token`.
+
+2. Send it as the cookie `Authorization=<jwt>`, not as a `Bearer` header:
+
+   ```bat
+   curl.exe -s "http://localhost:8090/idrepository/v1/vid/uin/<UIN>" -H "Cookie: Authorization=<token>"
+   ```
+
+In Postman, use the collection
+[`postman/Id-Repository-Local.postman_collection.json`](postman/Id-Repository-Local.postman_collection.json)
+→ **00 - Auth (WireMock) → Client token (idrepo)**.
+
+In Swagger, select **Authorize** and enter the raw JWT. If Try-it still
+reports a missing token, use curl or Postman with the Cookie header. The
+application must be running to open these pages.
+
+| API | Swagger UI |
+|---|---|
+| Identity | http://localhost:8090/idrepository/v1/identity/swagger-ui/index.html |
+| VID | http://localhost:8090/idrepository/v1/swagger-ui/index.html (select **MOSIP ID-Repository VID** if needed) |
+| Credential service | http://localhost:8090/v1/credentialservice/swagger-ui/index.html |
+| Credential request | http://localhost:8090/v1/credentialrequest/swagger-ui/index.html |
+
+When adding an identity, use a UIN returned by
+`GET http://localhost:8082/v1/idgenerator/uin`. An invented UIN can cause
+`IDR-IDC-002`. For a draft request, include `?UIN=` only if that UIN already
+exists in `idrepo.uin`. With an empty database, add the identity first or omit
+the parameter.
+
+### Switch the local ID schema
+
+WireMock serves the active schema from
+`deps/wiremock/__files/idschema-latest-active.json` for every `schemaVersion`
+query value. The default response contains schema `1001`, version `0.1`, with
+the schema stored as an escaped JSON string in `response.schemaJson`.
+
+In the default schema, `email` and `phone` are string handles and
+`functionalId` is an array handle. Email array-handle tests are skipped with
+the default schema and become eligible when `email` is an array of
+`{value, tags}` objects.
+
+1. From `local-dev-setup`, run `./run-local-stack.sh idschema email-handle`.
+   Use `diff-handle` for the license-number variant or `default` to restore the
+   original schema. On Windows, use `bash run-local-stack.sh` with the same
+   arguments. If you started the stack with `up-low-mem`, set `LOW_MEM=1` so
+   WireMock uses the same Compose overlay.
+2. Verify that WireMock returns the expected schema, and inspect
+   `response.schemaJson` for the expected handle definitions:
+
+   ```bash
+   curl -fsS "http://localhost:8082/v1/masterdata/idschema/latest?schemaVersion=0"
+   ```
+
+3. Run `./run-idrepo-local.sh stop` and then `./run-idrepo-local.sh start` to
+   reload the application's schema cache. On Windows, use
+   `run-idrepo-local.bat` with the same commands.
+
+To roll back, run `./run-local-stack.sh idschema default` and restart the
+application.
+
+### Run and debug in an IDE (optional)
+
+Use this setup to run the service from your IDE instead of the scripts, or to
+debug it: pause at breakpoints, inspect variables, and step through the
+service when an API request runs. After changing the code, restart the run or
+debug session to use the updated version.
+
+1. Keep the Docker dependencies running. If ID Repository is already running
+   from a terminal, press `Ctrl+C` there to free port `8090`.
+2. Open the Maven parent directory (the `id-repository/` folder inside the Git
+   repository) in your IDE. Import it as a Maven project and use JDK 21.
+3. Check that `local-dev-setup/deps/additional_jars/kernel-ref-idobjectvalidator.jar`
+   exists, then add it to the runtime classpath as described for your IDE.
+
+#### IntelliJ IDEA
+
+1. Open **File → Project Structure → Modules**. Select `id-repository-service`,
+   open **Dependencies**, choose **+ → JARs or directories**, and select
+   `kernel-ref-idobjectvalidator.jar`.
+2. Open **Run → Edit Configurations** and create an **Application**
+   configuration. Use JDK 21, set the main class to
+   `io.mosip.idrepository.bootstrap.IdRepositoryLauncher`, select
+   `id-repository-service` for the module classpath, and set the working
+   directory to the Maven parent directory.
+3. Under **Modify options**, enable **Add VM options** and enter the options
+   below. Set **Shorten command line** to **@argFiles (Java 9+)** so the
+   launcher can see the individual classpath entries.
+4. Select **Run** to start the service, or set a breakpoint and select
+   **Debug** to debug it.
+
+```text
+--add-opens=java.base/java.lang=ALL-UNNAMED
+--add-opens=java.base/java.lang.reflect=ALL-UNNAMED
+--add-opens=java.base/java.io=ALL-UNNAMED
+-Dspring.cloud.config.uri=http://localhost:51100/config
+-Dspring.config.import=configserver:http://localhost:51100/config
+-Dspring.cloud.config.label=develop
+-Dspring.profiles.active=default,local
+-Dspring.cloud.config.override-none=true
+-Dspring.cloud.loadbalancer.enabled=false
+-Dserver.port=8090
 ```
 
-Do **not** use a bare `id-repository-service-*.jar` glob: Maven also builds
-`-sources.jar` / `-javadoc.jar`, and `java` may pick those and fail with
-`no main manifest attribute`. Prefer the explicit SNAPSHOT fat jar (or a glob
-that excludes `-sources` / `-javadoc`, as `run-local-stack.sh` does).
+See the
+[IntelliJ IDEA Application configuration guide](https://www.jetbrains.com/help/idea/run-debug-configuration-java-application.html).
 
-Stop the host app before rebuilding — on Windows, an in-use fat jar leaves a
-non-runnable plain jar after a failed `spring-boot:repackage`.
+#### Visual Studio Code
 
-The application uses `application-local.properties` to reach dependencies on
-localhost. For the script-driven startup, see the
-[quick setup](README.md#quick-setup).
+Open the Maven parent directory in VS Code with the Extension Pack for Java
+and JDK 21. Create `.vscode/launch.json` or add this configuration to its
+existing `configurations` array.
 
----
+```json
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "type": "java",
+      "name": "Debug ID Repository (local)",
+      "request": "launch",
+      "mainClass": "io.mosip.idrepository.bootstrap.IdRepositoryLauncher",
+      "projectName": "id-repository-service",
+      "cwd": "${workspaceFolder}",
+      "shortenCommandLine": "argfile",
+      "classPaths": [
+        "$Auto",
+        "${workspaceFolder}/local-dev-setup/deps/additional_jars/kernel-ref-idobjectvalidator.jar"
+      ],
+      "vmArgs": [
+        "--add-opens=java.base/java.lang=ALL-UNNAMED",
+        "--add-opens=java.base/java.lang.reflect=ALL-UNNAMED",
+        "--add-opens=java.base/java.io=ALL-UNNAMED",
+        "-Dspring.cloud.config.uri=http://localhost:51100/config",
+        "-Dspring.config.import=configserver:http://localhost:51100/config",
+        "-Dspring.cloud.config.label=develop",
+        "-Dspring.profiles.active=default,local",
+        "-Dspring.cloud.config.override-none=true",
+        "-Dspring.cloud.loadbalancer.enabled=false",
+        "-Dserver.port=8090"
+      ]
+    }
+  ]
+}
+```
 
-## Databases
+Select **Debug ID Repository (local)** in **Run and Debug**. Press
+**Ctrl+F5** (**Run Without Debugging**) to run the service, or set a
+breakpoint and press **F5** to debug it. See the
+[VS Code Java debugging guide](https://code.visualstudio.com/docs/java/java-debugging).
 
-| Database | Schema | App user | Password |
-|----------|--------|----------|----------|
-| `mosip_idrepo` | `idrepo` | `idrepouser` | `mosip123` |
-| `mosip_idmap` | `idmap` | `idmapuser` | `mosip123` |
-| `mosip_credential` | `credential` | `credentialuser` | `mosip123` |
-| `mosip_keymgr` | `keymgr` | `keymgruser` | `mosip123` |
+Once the service starts on port `8090`, run the
+[smoke checks](#verify-the-setup), then use [Swagger or Postman](#call-the-apis)
+to send requests. In a debug session, send a request that reaches your
+breakpoint.
 
-Host `localhost:5455`, superuser `postgres` / `mosip123`. DDL from [`db_scripts/`](../../../db_scripts). Local salts are in `init.sql` — no salt-generator Job.
+## Daily use and stopping services
 
----
+Use `run-idrepo-local.bat` in Windows Command Prompt or `./run-idrepo-local.sh`
+on macOS, Linux, or Git Bash. Both scripts accept the same commands and
+default to `run`. List them with `help`.
 
-## Local config
+| Command | Maven | Docker / DB | Host JVM |
+|---|---|---|---|
+| **`run`** (default) | `clean package -Dmaven.test.skip=true` | unchanged | stop if running, then start `:8090` |
+| **`start`** | none | unchanged | start existing JAR |
+| **`rebuild`** / `build` | `clean package -Dmaven.test.skip=true` | unchanged | not started |
+| **`stop`** | none | unchanged | stop `id-repository-service*.jar` |
+| **`smoke`** | none | none | HTTP checks (app must be running) |
+| **`test`** | `mvn test` (unit) | none | not started |
+| **`sonar`** | `mvn verify -Psonar` | none | not started |
+| **`up`** | none | start dependencies, **keep volumes** | not started |
+| **`wipe`** / `cleardb` | none | delete volumes, then start dependencies | stopped first |
+| **`wipe-run`** | same as `run` | same as `wipe` | rebuild and start |
 
-| Purpose | Where |
-|---------|--------|
-| Host (`default,local`) | [`application-local.properties`](../id-repository-service/src/main/resources/application-local.properties) |
-| Containers | [`deps/mosip-config/`](deps/mosip-config/) |
-| Keystore | `keys/mosip-idrepo-ks.p12` / password `1234` |
+Aliases: `--no-build` → `start`, `--build` → `run`, `clear-db` / `reset` → `wipe`.
 
-| Path | Purpose |
-|------|---------|
-| `README.md` | Clean startup / wipe |
-| `AGENTS.md` | Agent rules |
-| `LOCAL-DEV-SETUP.md` | This guide |
-| `run-local-stack.sh` | Prep + Compose |
-| `keys/` | PKCS12 |
-| `deps/wiremock/` | Stubs in `mappings/id-repository.json`; `__files/EMPTY-FILE` only |
-| `postman/` | Postman collection and environment for local APIs |
-| `deps/keymanager/` | Key Manager DDL + bootstrap (`init.sql` holds static key DML) |
+- Use `run` after changing Java code or `pom.xml`. Do not use `start` until
+  that rebuild has finished.
+- Use `start` after a successful `run` or `rebuild` when only the Docker
+  dependencies were restarted.
+- `stop` does not stop Docker.
+- `sonar` writes JaCoCo output to `id-repository-service/target/site/jacoco`.
+  Uploading to SonarCloud needs `SONAR_TOKEN`; without it, verify and JaCoCo
+  still run but the upload step fails.
 
----
+For Docker-only tasks, use `run-local-stack.sh` from Bash (on Windows, run
+`bash run-local-stack.sh <command>`):
+
+| Command | Effect |
+|---|---|
+| `up` / `up-low-mem` | Prepare files and start the dependencies (low-memory overlay ≈ 3 GB) |
+| `restart` / `restart-low-mem` | Recreate the dependencies in order |
+| `down` | Stop and remove containers. **Deletes local PostgreSQL data**; see [Data management and reset](#data-management-and-reset) |
+| `wipe` / `wipe-low-mem` | Delete volumes, then start the dependencies |
+| `prep` | Prepare the PKCS12 keystore and validator JAR |
+| `build` | `mvn package`, skipping tests |
+| `status` / `logs` | `docker compose ps` / follow logs (default `keymanager-service`) |
+| `idschema <variant>` | Switch the [local ID schema](#switch-the-local-id-schema) |
+
+After changing a JAR or `application-local.properties`, restart the host
+application (`stop`, then `run` or `start`). Recreate WireMock only when its
+stubs change:
+
+```bash
+cd deps
+docker compose up -d --force-recreate --no-deps mock-service
+# with the low-memory overlay:
+docker compose -f docker-compose.yml -f docker-compose.low-mem.yml up -d --force-recreate --no-deps mock-service
+```
+
+## Data management and reset
+
+PostgreSQL and MinIO keep local data in Docker volumes between restarts. On
+first startup, PostgreSQL runs [`deps/init.sql`](deps/init.sql), which creates
+the databases and seeds local salts and Key Manager keys. A fresh setup does
+not need a reset. `up`, `restart`, and the host `stop`, `start`, and `run`
+commands keep the data.
+
+> **Warning:** `./run-local-stack.sh down` removes the containers, and
+> PostgreSQL stores its data in an anonymous Docker volume, so the next `up`
+> starts with a freshly initialized database. Use `down` only when you no
+> longer need the local data. To pause the dependencies and keep the data, use
+> `docker compose stop` from `deps/`, then `./run-local-stack.sh up` to resume.
+
+Reset only when you need an empty database for API tests, need to remove bad
+local credential rows, or need to rerun initialization after an `init.sql` or
+DDL change.
+
+> **Warning:** Both reset options below delete the PostgreSQL and MinIO Docker
+> volumes, including all local identities, VIDs, credentials, and stored
+> objects. Back up any local data you need first. Keep
+> `keys/mosip-idrepo-ks.p12`; a mismatched keystore causes `KER-KMA-004` and
+> other crypto errors.
+
+### Reset using a script
+
+Use `wipe` to reset the data and restart only the Docker dependencies. Use
+`wipe-run` to also rebuild and start ID Repository.
+
+```bash
+./run-idrepo-local.sh wipe-run
+```
+
+On Windows, run `run-idrepo-local.bat wipe-run`.
+
+### Reset manually with Docker Compose
+
+Stop ID Repository, then run these commands from `local-dev-setup/`:
+
+```bash
+cd deps
+docker compose down -v --remove-orphans
+docker compose up -d --remove-orphans
+```
+
+Wait for the dependencies to become healthy before restarting the host
+application.
 
 ## Troubleshooting
 
-| Symptom | Fix |
-|---------|-----|
-| Config refused on `:51000` | Host uses **`http://localhost:51100/config`** |
-| Placeholder `mosip.idrepo.crypto.refId.uin` | Use profiles `default,local`; ensure config-server healthy; `./run-local-stack.sh restart` |
-| Nothing on `:8090` | Start host app: `run-idrepo-local.*` |
-| BioSDK init fails | Recreate `mock-service`, or set `mosip.biosdk.default.service.url` to an external BioSDK |
-| `IDR-IDS-009` / empty CBEFF (~150 B in MinIO) | Check that the identity request contains valid biometric data. |
-| `KER-KMS-*` | Check PKCS12 + password; `docker compose logs keymanager-service` |
-| `IDR-IDC-002` | Use `GET /v1/idgenerator/uin` |
-| `IDR-IDC-012` Record already exists | The UIN already exists. If you need a clean database, see [Start with empty local data](README.md#start-with-empty-local-data). |
-| `IDR-IDC-007` on draft | UIN not in DB — Add Identity first or omit `?UIN=` |
-| `KER-WSC-101` | Recreate `mock-service`; host `mosip.websub.url=http://localhost:8082` |
-| 503 to localhost deps | `spring.cloud.loadbalancer.enabled=false` (already in `local`) |
-| Empty tables in pgAdmin | Open the right DB + schema, not `postgres/public` |
-| Changed `init.sql` but DB unchanged | Use `./run-local-stack.sh wipe` (or `docker compose down -v` then `up -d`) |
+### Nothing responds on port 8090
 
-More detail: [`AGENTS.md`](AGENTS.md).
+**Possible cause:** The host application is not started or failed during
+startup.
 
----
+**Solution:** Start it with `./run-idrepo-local.sh run` (or
+`run-idrepo-local.bat run`) and check `.local/logs/`. Run
+`./run-local-stack.sh status` to confirm that the dependencies are healthy.
 
-## Directory layout
+### Config Server connection refused, or unresolved placeholder `mosip.idrepo.crypto.refId.uin`
 
-Paths are shown relative to the cloned repository:
+**Possible cause:** The application uses the wrong Config Server URL or
+profiles, or Config Server is not healthy.
 
-```text
-id-repository/                         Git repository root
-├── db_scripts/                        Database scripts
-└── id-repository/                     Maven parent
-    ├── id-repository-service/         Application source
-    └── local-dev-setup/
-        ├── README.md                  Quick setup
-        ├── LOCAL-DEV-SETUP.md         This manual guide
-        ├── keys/                      Local Key Manager keystore
-        └── deps/
-            ├── docker-compose.yml     Dependency containers
-            ├── init.sql               Local database initialization
-            ├── mosip-config/          Local configuration files
-            ├── keymanager/            Key Manager bootstrap files
-            └── wiremock/              Mock service files
-```
+**Solution:** Use `http://localhost:51100/config` (not port `51000`) and the
+`default,local` profiles. Then run `./run-local-stack.sh restart`.
 
-The local Config Server uses the files in `deps/mosip-config/`; an external
-`mosip-config` checkout is not needed for this setup.
+### HTTP 503 when calling localhost dependencies
 
-*Last updated: 2026-08-24.*
+**Possible cause:** The Spring Cloud load balancer is enabled.
+
+**Solution:** Set `spring.cloud.loadbalancer.enabled=false`. The `local`
+profile already sets it.
+
+### `KER-ATH-401` Authentication Failed
+
+**Possible cause:** The request to a protected endpoint has no WireMock token.
+
+**Solution:** Send the token as the cookie `Authorization=<jwt>`, as described
+in [Call the APIs](#call-the-apis).
+
+### `IDR-IDC-002`, `IDR-IDC-007`, or `IDR-IDC-012` when adding an identity
+
+**Possible cause:** `IDR-IDC-002` means the UIN was invented. `IDR-IDC-007` on
+a draft means the `?UIN=` value is not in the database. `IDR-IDC-012` means
+the UIN already exists.
+
+**Solution:** Use a UIN from `GET http://localhost:8082/v1/idgenerator/uin`.
+For drafts, add the identity first or omit `?UIN=`. If you need a clean
+database, see [Data management and reset](#data-management-and-reset).
+
+### `IDR-IDS-009` or an empty CBEFF (about 150 B in MinIO)
+
+**Possible cause:** The identity request does not contain valid biometric
+data.
+
+**Solution:** Check the biometric data in the identity request.
+
+### `KER-KMA-004` or `KER-KMS-*` errors
+
+**Possible cause:** The keystore or its password does not match the seeded
+keys, or Key Manager is unhealthy.
+
+**Solution:** Restore the committed `keys/mosip-idrepo-ks.p12`, then check
+`./run-local-stack.sh logs keymanager-service`.
+
+### BioSDK initialization fails or `KER-WSC-101`
+
+**Possible cause:** WireMock is not serving the expected stubs, or the host is
+not using the local WebSub URL.
+
+**Solution:** [Recreate `mock-service`](#daily-use-and-stopping-services).
+Check that the host uses `mosip.websub.url=http://localhost:8082`. For BioSDK,
+you can instead set `mosip.biosdk.default.service.url` to an external BioSDK.
+
+### Database changes are not visible
+
+**Possible cause:** pgAdmin is connected to `postgres/public`, or `init.sql`
+changed after the volume was created.
+
+**Solution:** Open the correct database and schema from
+[Configuration and secrets](#configuration-and-secrets). To rerun
+`init.sql`, see [Data management and reset](#data-management-and-reset).
+
+**Further help:** See [`AGENTS.md`](AGENTS.md) for more symptoms, ask on the
+[MOSIP Community](https://community.mosip.io/), or
+[report an issue](https://github.com/mosip/id-repository/issues).
+
+## Next steps
+
+- [ID Repository README](../../README.md) and the
+  [ID Repository Service README](../id-repository-service/README.md)
+- [Service consolidation design](../../docs/design/service-consolidation.md)
+- [API test guide](../../api-test/README.md) and [Postman notes](postman/README.md)
+- [Configuration guide](../../docs/configuration.md)
+- [MOSIP contribution guide](https://docs.mosip.io/1.2.0/community/code-contributions)
+
+## Verification and limitations
+
+This guide follows the documentation in PR #1756. On 2026-11-27, the
+following steps were run on macOS (Bash, JDK 21.0.10, Maven 3.9.14, Docker
+Compose v5.1.4) against the `IDREPO-1583-sync` branch (commit `3f998ed2`):
+
+| Step | Result |
+|---|---|
+| Quick setup: `up`, `run`, `smoke` | Passed; `All smoke checks passed.` |
+| Manual setup: build, `docker compose up`, `java -jar`, manual curl checks | Passed |
+| Call the APIs: WireMock token, cookie, four Swagger pages | Passed |
+| Switch the local ID schema: `email-handle`, verify, restart, `default` | Passed |
+| JUnit tests | `BUILD SUCCESS`, 0 failures |
+| API test smoke suite | 184 tests: 179 passed, 5 skipped, 0 failed |
+| `stop`, `start`, `rebuild`, `help`, `status`, `logs`, `down`, `restart` | Passed; `down` deletes PostgreSQL data as described in [Data management and reset](#data-management-and-reset) |
+
+Not verified:
+
+- Windows Command Prompt (`.bat`) commands.
+- IntelliJ IDEA and VS Code run and debug configurations.
+- `wipe` and `wipe-run`, because they delete local data.
+- The `up-low-mem` overlay.
+
+Known limitations:
+
+- The guide refers to `develop` for this repository and for `mosip-ref-impl`.
+  Until the feature branches are merged through the release process
+  (feature → `develop` → release), use the feature branch instead: clone
+  `IDREPO-1583-consolidate-idrepo-services`, and run the setup script with
+  `IDOBJECTVALIDATOR_GIT_REF=issue-1633`. `mosip-ref-impl` `develop` currently
+  builds validator version `1.4.0-SNAPSHOT`, and the script expects
+  `1.4.1-SNAPSHOT`.
+- PostgreSQL data is stored in an anonymous Docker volume, so
+  `./run-local-stack.sh down` deletes it.
+- Windows needs Git Bash or WSL for the first `prep` step and for
+  `run-local-stack.sh` commands.
+- The manual setup path is documented for Bash only.
