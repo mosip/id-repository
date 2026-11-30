@@ -7,6 +7,9 @@ import java.util.List;
 import java.util.Map;
 
 import org.junit.Test;
+import org.springframework.test.util.ReflectionTestUtils;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
 
 import io.mosip.idrepository.core.dto.CredentialServiceRequestDto;
 import io.mosip.idrepository.core.dto.IdResponseDTO;
@@ -15,25 +18,37 @@ import io.mosip.idrepository.credential.store.dto.AllowedKycDto;
 import io.mosip.idrepository.credential.store.dto.PartnerCredentialTypePolicyDto;
 import io.mosip.idrepository.credential.store.dto.PolicyAttributesDto;
 import io.mosip.idrepository.credential.store.dto.Source;
+import io.mosip.idrepository.identity.entity.Uin;
+import io.mosip.idrepository.identity.service.impl.IdRepoProxyServiceImpl;
 
 public class CredentialProviderVerifiedAttributesTest {
 
-    @SuppressWarnings({"rawtypes", "unchecked"})
     @Test
     public void verifiedAttributesRespectSelectionAndPreserveMetadata() throws Exception {
         CredentialProvider provider = new CredentialProvider();
         org.springframework.test.util.ReflectionTestUtils.setField(
                 provider, "env", new org.springframework.mock.env.MockEnvironment());
-        List metadata = List.of(Map.of(
-                "trustFramework", "kyc",
-                "verificationProcess", "otp_verified",
-                "claims", List.of("phone")));
+        ObjectMapper mapper = new ObjectMapper();
+        IdRepoProxyServiceImpl proxy = new IdRepoProxyServiceImpl();
+        ReflectionTestUtils.setField(proxy, "mapper", mapper);
+        ReflectionTestUtils.setField(proxy, "id", Map.of("read", "identity.read"));
 
-        ResponseDTO response = new ResponseDTO();
-        response.setIdentity(Map.of("phone", "1234567890"));
-        response.setVerifiedAttributes(metadata);
-        IdResponseDTO identity = new IdResponseDTO();
-        identity.setResponse(response);
+        List<Map<String, Object>> metadata = List.of(
+                Map.of("trustFramework", "uk_tfida", "verificationProcess", "None",
+                        "claims", List.of("email"), "metadata", Map.of("assuranceLevel", "high")),
+                Map.of("trustFramework", "eidas", "verificationProcess", "None",
+                        "claims", List.of("email")));
+
+        Uin storedIdentity = new Uin();
+        storedIdentity.setUinData(mapper.writeValueAsBytes(Map.of(
+                "email", "test@example.com",
+                "verifiedAttributes", metadata)));
+
+        IdResponseDTO identity = ReflectionTestUtils.invokeMethod(
+                proxy, "constructIdResponse", "identity.read", storedIdentity, null);
+        ResponseDTO response = identity.getResponse();
+        assertEquals(List.of("email", "email"), response.getVerifiedAttributes());
+        assertFalse(mapper.valueToTree(response).has("verifiedAttributesMetadata"));
 
         Source source = new Source();
         source.setAttribute("verifiedAttributes");
@@ -58,10 +73,10 @@ public class CredentialProviderVerifiedAttributesTest {
         assertFalse(provider.prepareSharableAttributes(identity, policy, request).containsKey(attribute));
 
         policyAttributes.setShareableAttributes(List.of(attribute));
-        response.setVerifiedAttributes(null);
+        response.setVerifiedAttributesMetadata(null);
         assertFalse(provider.prepareSharableAttributes(identity, policy, request).containsKey(attribute));
 
-        response.setVerifiedAttributes(List.of());
-        assertEquals(List.of(), provider.prepareSharableAttributes(identity, policy, request).get(attribute));
+        response.setVerifiedAttributesMetadata(List.of());
+        assertFalse(provider.prepareSharableAttributes(identity, policy, request).containsKey(attribute));
     }
 }

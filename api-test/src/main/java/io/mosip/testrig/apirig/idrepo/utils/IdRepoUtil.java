@@ -63,6 +63,8 @@ public class IdRepoUtil extends AdminTestUtil {
 	public static String genRidV2Fresh = "23461" + generateRandomNumberString(10);
 	/** {@code $RIDV2LOST$}: v2 LOST-packet draft created with {@code generateUin=false}. */
 	public static String genRidV2Lost = "23462" + generateRandomNumberString(10);
+	/** {@code $RIDV2LOSTSTAMPFIRST$}: LOST draft used to test stamping before an update. */
+	public static String genRidV2LostStampFirst = "45679" + generateRandomNumberString(10);
 	/** {@code $RIDV2EXT$}: v2 draft reserved for ExtractBiometricsV2, isolated from the main chain. */
 	public static String genRidV2Ext = "23463" + generateRandomNumberString(10);
 	/** {@code $RIDV2UPDATEB$}: second v2 draft, over a different existing UIN than {@code $RIDV2UPDATEA$}. */
@@ -376,7 +378,8 @@ public class IdRepoUtil extends AdminTestUtil {
 	/**
 	 * Replaces the run-scoped registration-id placeholders ({@code $RIDEXT$}, {@code $RIDDEL$},
 	 * {@code $RIDV2NEW$}, {@code $RIDV2NEWEXPLICIT$}, {@code $RIDV2UPDATEA$}, {@code $RIDV2UPDATEB$},
-	 * {@code $RIDV2FRESH$}, {@code $RIDV2LOST$}, {@code $RIDV2EXT$}) with the matching
+	 * {@code $RIDV2FRESH$}, {@code $RIDV2LOST$}, {@code $RIDV2LOSTSTAMPFIRST$},
+	 * {@code $RIDV2EXT$}) with the matching
 	 * {@code genRid*} value. Because the values are fixed per run, create, get, update, publish and
 	 * delete cases in different YAML files act on the same draft.
 	 * <p>
@@ -409,6 +412,8 @@ public class IdRepoUtil extends AdminTestUtil {
 			jsonString = replaceKeywordWithValue(jsonString, "$RIDV2FRESH$", genRidV2Fresh);
 		if (jsonString.contains("$RIDV2LOST$"))
 			jsonString = replaceKeywordWithValue(jsonString, "$RIDV2LOST$", genRidV2Lost);
+		if (jsonString.contains("$RIDV2LOSTSTAMPFIRST$"))
+			jsonString = replaceKeywordWithValue(jsonString, "$RIDV2LOSTSTAMPFIRST$", genRidV2LostStampFirst);
 		if (jsonString.contains("$RIDV2EXT$"))
 			jsonString = replaceKeywordWithValue(jsonString, "$RIDV2EXT$", genRidV2Ext);
 		return jsonString;

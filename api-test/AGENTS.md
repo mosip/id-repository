@@ -29,4 +29,5 @@ api-test/
 - Handles: `string` vs `array` → check `instanceof JSONArray` first.
 - V2 array: `AddIdentityV2ArrayHandle.yml` before `UpdateIdentityV2ArrayHandle`.
 - Draft V2: `$RIDV2NEWEXPLICIT$` before `$RIDV2NEW$` in `IdRepoUtil.inputStringKeyWordHandeler`.
+- LOST drafts must be updated before UIN stamping. `UpdateDraftUinData_12` expects `IDR-IDC-022` when stamping is attempted first. `PublishDraftV2_12` expects `IDR-IDC-015` when publishing the unstamped draft.
 - Slack skip + `https?://` endpoint report come from `apitest-commons` (≥ #2029 / develop). No secrets in git.

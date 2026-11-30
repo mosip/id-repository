@@ -382,9 +382,9 @@ public class CredentialProvider {
 			for (AllowedKycDto key : sharableAttributeDemographicKeySet) {
 				String attribute = key.getSource().get(0).getAttribute();
 				if (IdRepoConstants.VERIFIED_ATTRIBUTES.equals(attribute)) {
-					Object verifiedAttributes = idResponseDto.getResponse().getVerifiedAttributes();
-					if (verifiedAttributes != null) {
-						attributesMap.put(key, verifiedAttributes);
+					List<Map<String, Object>> metadata = idResponseDto.getResponse().getVerifiedAttributesMetadata();
+					if (metadata != null && !metadata.isEmpty()) {
+						attributesMap.put(key, metadata);
 					}
 					continue;
 				}
