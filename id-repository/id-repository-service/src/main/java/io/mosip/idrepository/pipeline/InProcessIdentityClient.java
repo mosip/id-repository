@@ -154,19 +154,21 @@ public class InProcessIdentityClient {
 
 	private IdResponseDTO retrieveWithNoRecordRetry(IdentityRetrieveCall call, String idTypeLabel)
 			throws IdRepoAppException {
+		// @Value is unset under plain Mockito (@InjectMocks); treat < 1 as a single attempt.
+		int maxAttempts = Math.max(1, noRecordRetryAttempts);
 		IdRepoAppException lastNoRecord = null;
-		for (int attempt = 1; attempt <= noRecordRetryAttempts; attempt++) {
+		for (int attempt = 1; attempt <= maxAttempts; attempt++) {
 			try {
 				return call.get();
 			} catch (IdRepoAppException e) {
 				if (!IdRepoErrorConstants.NO_RECORD_FOUND.getErrorCode().equals(e.getErrorCode())
-						|| attempt == noRecordRetryAttempts) {
+						|| attempt == maxAttempts) {
 					throw e;
 				}
 				lastNoRecord = e;
 				mosipLogger.warn(IdRepoSecurityManager.getUser(), getClass().getSimpleName(),
 						"retrieveWithNoRecordRetry",
-						"NO_RECORD_FOUND attempt " + attempt + "/" + noRecordRetryAttempts + " for idType="
+						"NO_RECORD_FOUND attempt " + attempt + "/" + maxAttempts + " for idType="
 								+ idTypeLabel + "; retrying after " + (noRecordRetrySleepMs * attempt) + "ms");
 				try {
 					Thread.sleep(noRecordRetrySleepMs * attempt);
@@ -176,7 +178,8 @@ public class InProcessIdentityClient {
 				}
 			}
 		}
-		throw lastNoRecord;
+		throw lastNoRecord != null ? lastNoRecord
+				: new IdRepoAppException(IdRepoErrorConstants.UNKNOWN_ERROR);
 	}
 
 	private void putIfPresent(Map<String, String> target, String key, String value) {
