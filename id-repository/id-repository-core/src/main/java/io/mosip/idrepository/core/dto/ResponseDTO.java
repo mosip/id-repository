@@ -1,7 +1,13 @@
 package io.mosip.idrepository.core.dto;
 
+import java.util.List;
+import java.util.Map;
+
+import com.fasterxml.jackson.annotation.JsonIgnore;
+
 import lombok.Data;
 import lombok.EqualsAndHashCode;
+import lombok.ToString;
 
 /**
  * Response payload body nested inside {@link IdResponseDTO}.
@@ -34,5 +40,7 @@ import lombok.EqualsAndHashCode;
 @Data
 @EqualsAndHashCode(callSuper = true)
 public class ResponseDTO extends BaseRequestResponseDTO {
-	//TODO remove this dto
+	@JsonIgnore
+	@ToString.Exclude
+	private List<Map<String, Object>> verifiedAttributesMetadata;
 }

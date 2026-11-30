@@ -40,6 +40,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.TransactionException;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
@@ -1059,10 +1061,18 @@ public class IdRepoProxyServiceImpl implements IdRepoService<IdRequestDTO, IdRes
 				response.setDocuments(documents);
 			}
 			ObjectNode identityObject = convertToObject(uin.getUinData(), ObjectNode.class);
-			// v1: claim-name strings; v2: VerificationMetadata — flatten to List<String> for ResponseDTO.
-			response.setVerifiedAttributes(
-					IdRepoServiceHelper.toVerifiedAttributeNames(identityObject.get("verifiedAttributes")));
-			identityObject.remove("verifiedAttributes");
+			JsonNode verifiedAttributes = identityObject.remove(VERIFIED_ATTRIBUTES);
+			response.setVerifiedAttributes(IdRepoServiceHelper.toVerifiedAttributeNames(verifiedAttributes));
+
+			if (verifiedAttributes != null && verifiedAttributes.isArray()) {
+				List<Map<String, Object>> metadata = new ArrayList<>();
+				for (JsonNode entry : verifiedAttributes) {
+					if (entry.isObject()) {
+						metadata.add(mapper.convertValue(entry, new TypeReference<Map<String, Object>>() {}));
+					}
+				}
+				response.setVerifiedAttributesMetadata(metadata);
+			}
 			response.setIdentity(mapper.convertValue(identityObject, Map.class));
 		}
 		idResponse.setResponse(response);
