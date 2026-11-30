@@ -1,5 +1,8 @@
 {
-    "TC_IDRepo_UpdateDraftUinData_12": ["TC_IDRepo_AddIdentity_40", "TC_IDRepo_CreateDraftV2_17"],
+    "TC_IDRepo_UpdateDraftUinData_12": [
+        "TC_IDRepo_AddIdentity_40",
+        "TC_IDRepo_CreateDraftV2_17"
+    ],
     "TC_IDRepo_PublishDraftV2_12": ["TC_IDRepo_UpdateDraftUinData_12"],
     "TC_IDRepo_RetrieveIdentityPost_03": [
         "TC_IDRepo_CreateVID_02",
