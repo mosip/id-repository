@@ -426,6 +426,26 @@ public class IdRepoConstants {
 
 	// ---- Credential store / credreq config keys ----
 
+	/**
+	 * Config key: max attempts (including the first) when in-process identity retrieve
+	 * hits {@code IDR-IDC-007} after publish (VID credential race).
+	 */
+	public static final String IDENTITY_RETRIEVE_NO_RECORD_RETRY_ATTEMPTS =
+			"mosip.idrepo.identity.retrieve.no-record.retry-attempts";
+
+	/** Default for {@link #IDENTITY_RETRIEVE_NO_RECORD_RETRY_ATTEMPTS}. */
+	public static final String IDENTITY_RETRIEVE_NO_RECORD_RETRY_ATTEMPTS_DEFAULT = "4";
+
+	/**
+	 * Config key: base sleep in milliseconds between {@link #IDENTITY_RETRIEVE_NO_RECORD_RETRY_ATTEMPTS}
+	 * (multiplied by attempt index).
+	 */
+	public static final String IDENTITY_RETRIEVE_NO_RECORD_RETRY_SLEEP_MS =
+			"mosip.idrepo.identity.retrieve.no-record.retry-sleep-ms";
+
+	/** Default for {@link #IDENTITY_RETRIEVE_NO_RECORD_RETRY_SLEEP_MS}. */
+	public static final String IDENTITY_RETRIEVE_NO_RECORD_RETRY_SLEEP_MS_DEFAULT = "50";
+
 	/** Config key: credreq WebSub subscription retry count. */
 	public static final String CREDENTIAL_SUBSCRIPTION_RETRY_COUNT = "retry-count";
 

@@ -9,6 +9,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Enumeration;
 import java.util.List;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Pattern;
 
 import io.mosip.idrepository.core.bootstrap.ContextClassLoaderHolder;
@@ -46,6 +47,8 @@ import io.mosip.idrepository.core.bootstrap.ContextClassLoaderHolder;
  *   <li>{@code META-INF/spring.factories} and {@code META-INF/spring/*} from kernel-auth are dropped</li>
  *   <li>{@code META-INF/spring.factories} from {@code springdoc-openapi} is dropped to avoid duplicate OpenAPI auto-config</li>
  *   <li>{@code META-INF/services/*} from kernel-auth is excluded (SPI conflicts)</li>
+ *   <li>{@link #getResources(String)} results are cached per resource name (classpath is fixed after
+ *       {@link #install}); disables with {@code -Didrepo.classloader.resources.cache=false}</li>
  * </ul>
  *
  * <h2>Installation</h2>
@@ -69,8 +72,17 @@ public final class KernelAuthSpringFactoriesFilteringClassLoader extends URLClas
 
 	private static final Pattern CLASSPATH_SEPARATOR = Pattern.compile(Pattern.quote(File.pathSeparator));
 
+	/** System property; {@code false} disables {@link #getResources(String)} caching (default on). */
+	static final String RESOURCES_CACHE_PROPERTY = "idrepo.classloader.resources.cache";
+
 	/** Child loader that reads only the kernel-auth JAR; parent is this filtering loader. */
 	private final ClassLoader kernelAuthLoader;
+
+	/**
+	 * Immutable per-name results of {@link #resolveResources(String)}. Safe because this loader's
+	 * URLs never change after construction.
+	 */
+	private final ConcurrentHashMap<String, List<URL>> resourcesCache = new ConcurrentHashMap<>();
 
 	static {
 		ClassLoader.registerAsParallelCapable();
@@ -341,6 +353,11 @@ public final class KernelAuthSpringFactoriesFilteringClassLoader extends URLClas
 
 	/**
 	 * Aggregates resources from primary and kernel-auth loaders; applies metadata filtering for Spring factories.
+	 * <p>
+	 * Results are cached when {@code idrepo.classloader.resources.cache} is not {@code false}
+	 * (default on). Cache keys are resource names; values are immutable URL lists. Each call still
+	 * returns a fresh {@link Enumeration} over the cached list.
+	 * </p>
 	 *
 	 * @param name resource path
 	 * @return enumeration of matching URLs (may be empty)
@@ -348,6 +365,31 @@ public final class KernelAuthSpringFactoriesFilteringClassLoader extends URLClas
 	 */
 	@Override
 	public Enumeration<URL> getResources(String name) throws IOException {
+		if (!isResourcesCacheEnabled()) {
+			return Collections.enumeration(resolveResources(name));
+		}
+		List<URL> cached = resourcesCache.get(name);
+		if (cached != null) {
+			return Collections.enumeration(cached);
+		}
+		List<URL> resolved = List.copyOf(resolveResources(name));
+		List<URL> winner = resourcesCache.putIfAbsent(name, resolved);
+		return Collections.enumeration(winner != null ? winner : resolved);
+	}
+
+	/** @return {@code true} unless {@code -Didrepo.classloader.resources.cache=false} */
+	private static boolean isResourcesCacheEnabled() {
+		return !"false".equalsIgnoreCase(System.getProperty(RESOURCES_CACHE_PROPERTY, "true"));
+	}
+
+	/**
+	 * Uncached resource aggregation used by {@link #getResources(String)}.
+	 *
+	 * @param name resource path
+	 * @return mutable list of matching URLs (may be empty)
+	 * @throws IOException if enumeration fails
+	 */
+	private List<URL> resolveResources(String name) throws IOException {
 		if (!isFilteredMetadataName(name)) {
 			List<URL> urls = new ArrayList<>();
 			Enumeration<URL> primary = findResources(name);
@@ -363,7 +405,7 @@ public final class KernelAuthSpringFactoriesFilteringClassLoader extends URLClas
 					}
 				}
 			}
-			return Collections.enumeration(urls);
+			return urls;
 		}
 		List<URL> filtered = new ArrayList<>();
 		Enumeration<URL> resources = findResources(name);
@@ -373,7 +415,7 @@ public final class KernelAuthSpringFactoriesFilteringClassLoader extends URLClas
 				filtered.add(url);
 			}
 		}
-		return Collections.enumeration(filtered);
+		return filtered;
 	}
 
 	/** @return {@code true} for Spring Boot auto-configuration metadata paths */
@@ -386,16 +428,6 @@ public final class KernelAuthSpringFactoriesFilteringClassLoader extends URLClas
 		return name.startsWith("META-INF/services/");
 	}
 
-	/**
-	 * Decides whether a metadata URL should be omitted from {@link #getResources(String)}.
-	 * <p>
-	 * Drops kernel-auth Spring metadata and duplicate springdoc {@code spring.factories}.
-	 * </p>
-	 *
-	 * @param name resource path
-	 * @param url  candidate URL
-	 * @return {@code true} to exclude this URL from the result
-	 */
 	/**
 	 * Decides whether a metadata URL should be omitted from {@link #getResources(String)}.
 	 * <p>

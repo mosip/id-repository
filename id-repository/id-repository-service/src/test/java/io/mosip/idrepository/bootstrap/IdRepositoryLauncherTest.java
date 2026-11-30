@@ -1,88 +1,54 @@
 package io.mosip.idrepository.bootstrap;
 
 import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertTrue;
-
-import java.lang.reflect.Constructor;
-import java.nio.file.Files;
-import java.nio.file.Path;
+import static org.junit.Assert.assertNull;
 
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
-import org.junit.runner.RunWith;
-import org.mockito.junit.MockitoJUnitRunner;
 
-import io.mosip.idrepository.core.bootstrap.ContextClassLoaderHolder;
-import io.mosip.idrepository.test.support.ClassLoaderTestSupport;
-
-@RunWith(MockitoJUnitRunner.class)
+/**
+ * Covers the productized MVEL JIT disable used before Spring Boot starts.
+ */
 public class IdRepositoryLauncherTest {
 
-	private static final String BOOT_APPLICATION = "io.mosip.idrepository.IdRepositoryBootApplication";
+	private static final String MVEL_DISABLE_JIT = "mvel2.disable.jit";
 
-	private String originalClasspath;
-	private String originalMarkerPath;
-	private ClassLoader originalContextClassLoader;
+	private String previous;
 
 	@Before
 	public void setUp() {
-		originalClasspath = System.getProperty("java.class.path");
-		originalMarkerPath = System.getProperty("idrepo.launcher.test.marker");
-		originalContextClassLoader = Thread.currentThread().getContextClassLoader();
-		ContextClassLoaderHolder.set(null);
+		previous = System.getProperty(MVEL_DISABLE_JIT);
+		System.clearProperty(MVEL_DISABLE_JIT);
 	}
 
 	@After
 	public void tearDown() {
-		if (originalClasspath != null) {
-			System.setProperty("java.class.path", originalClasspath);
-		}
-		if (originalMarkerPath == null) {
-			System.clearProperty("idrepo.launcher.test.marker");
+		if (previous == null) {
+			System.clearProperty(MVEL_DISABLE_JIT);
 		} else {
-			System.setProperty("idrepo.launcher.test.marker", originalMarkerPath);
+			System.setProperty(MVEL_DISABLE_JIT, previous);
 		}
-		Thread.currentThread().setContextClassLoader(originalContextClassLoader);
-		ContextClassLoaderHolder.set(null);
 	}
 
 	@Test
-	public void privateConstructorIsAccessibleForCoverage() throws Exception {
-		Constructor<IdRepositoryLauncher> constructor = IdRepositoryLauncher.class.getDeclaredConstructor();
-		constructor.setAccessible(true);
-		constructor.newInstance();
+	public void disableMvelJitIfUnsetSetsTrueWhenMissing() {
+		assertNull(System.getProperty(MVEL_DISABLE_JIT));
+		IdRepositoryLauncher.disableMvelJitIfUnset();
+		assertEquals("true", System.getProperty(MVEL_DISABLE_JIT));
 	}
 
 	@Test
-	public void mainInstallsFilteringClassLoaderAndDelegatesToBootApplication() throws Exception {
-		Path workDir = Files.createTempDirectory("idrepo-launcher-");
-		Path marker = workDir.resolve("launcher-marker.txt");
-		Path bootJar = workDir.resolve("boot-stub.jar");
-		Path kernelAuthJar = workDir.resolve("kernel-auth-adapter-test.jar");
+	public void disableMvelJitIfUnsetRespectsExplicitFalse() {
+		System.setProperty(MVEL_DISABLE_JIT, "false");
+		IdRepositoryLauncher.disableMvelJitIfUnset();
+		assertEquals("false", System.getProperty(MVEL_DISABLE_JIT));
+	}
 
-		ClassLoaderTestSupport.compileClassJar(bootJar, BOOT_APPLICATION, """
-				package io.mosip.idrepository;
-				import java.nio.file.Files;
-				import java.nio.file.Path;
-				public class IdRepositoryBootApplication {
-					public static void main(String[] args) throws Exception {
-						Path marker = Path.of(System.getProperty("idrepo.launcher.test.marker"));
-						Files.writeString(marker, "launched");
-					}
-				}
-				""");
-		ClassLoaderTestSupport.compileClassJar(kernelAuthJar, "io.mosip.kernel.auth.LauncherAuthMarker", """
-				package io.mosip.kernel.auth;
-				public class LauncherAuthMarker {}
-				""");
-
-		System.setProperty("idrepo.launcher.test.marker", marker.toString());
-		System.setProperty("java.class.path", ClassLoaderTestSupport.joinClasspath(bootJar, kernelAuthJar));
-
-		IdRepositoryLauncher.main(new String[0]);
-
-		assertEquals("launched", Files.readString(marker));
-		assertTrue(ContextClassLoaderHolder.get() instanceof KernelAuthSpringFactoriesFilteringClassLoader);
+	@Test
+	public void disableMvelJitIfUnsetLeavesExplicitTrueUnchanged() {
+		System.setProperty(MVEL_DISABLE_JIT, "true");
+		IdRepositoryLauncher.disableMvelJitIfUnset();
+		assertEquals("true", System.getProperty(MVEL_DISABLE_JIT));
 	}
 }

@@ -103,8 +103,14 @@ public class BiometricExtractionServiceImpl implements BiometricExtractionServic
 								e.getMessage());
 					}
 				} catch (ObjectStoreAdapterException e) {
-					mosipLogger.error(IdRepoSecurityManager.getUser(), this.getClass().getSimpleName(), EXTRACT_TEMPLATE,
-							e.getMessage());
+					// Expected cache miss is noisy at ERROR (COM-KZN-003); keep real failures visible.
+					if (isExpectedCacheMiss(e)) {
+						mosipLogger.debug(IdRepoSecurityManager.getUser(), this.getClass().getSimpleName(),
+								EXTRACT_TEMPLATE, e.getMessage());
+					} else {
+						mosipLogger.error(IdRepoSecurityManager.getUser(), this.getClass().getSimpleName(),
+								EXTRACT_TEMPLATE, e.getMessage());
+					}
 				}
 
 				mosipLogger.info(IdRepoSecurityManager.getUser(), this.getClass().getSimpleName(), EXTRACT_TEMPLATE,
@@ -171,8 +177,13 @@ public class BiometricExtractionServiceImpl implements BiometricExtractionServic
 							e.getMessage());
 				}
 			} catch (ObjectStoreAdapterException e) {
-				mosipLogger.error(IdRepoSecurityManager.getUser(), this.getClass().getSimpleName(), EXTRACT_TEMPLATE,
-						e.getMessage());
+				if (isExpectedCacheMiss(e)) {
+					mosipLogger.debug(IdRepoSecurityManager.getUser(), this.getClass().getSimpleName(), EXTRACT_TEMPLATE,
+							e.getMessage());
+				} else {
+					mosipLogger.error(IdRepoSecurityManager.getUser(), this.getClass().getSimpleName(), EXTRACT_TEMPLATE,
+							e.getMessage());
+				}
 			}
 
 			Map<String, String> formatFlag = Map.of(getFormatFlag(extractionType), extractionFormat);
@@ -190,6 +201,20 @@ public class BiometricExtractionServiceImpl implements BiometricExtractionServic
 		} finally {
 			IdentityServicePerformanceLog.log(mosipLogger, this.getClass().getSimpleName(), EXTRACT_TEMPLATE, startNanos);
 		}
+	}
+
+	/**
+	 * True when the adapter error is the expected missing extracted-template object
+	 * (logged as COM-KZN-003 / NoSuchKey under load).
+	 */
+	private static boolean isExpectedCacheMiss(ObjectStoreAdapterException e) {
+		String message = e.getMessage();
+		if (message == null) {
+			return false;
+		}
+		String lower = message.toLowerCase();
+		return lower.contains("nosuchkey") || lower.contains("com-kzn-003") || lower.contains("404")
+				|| lower.contains("not found") || lower.contains("object store not accessible");
 	}
 
 	/**
