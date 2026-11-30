@@ -40,6 +40,7 @@ import java.security.KeyManagementException;
 import java.security.KeyStoreException;
 import java.security.NoSuchAlgorithmException;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 
 /**
@@ -297,11 +298,23 @@ public class CredReqRestUtil {
 				org.apache.hc.core5.http.HttpEntity entity = response.getEntity();
 				String responseBody = EntityUtils.toString(entity, "UTF-8");
 				Header[] cookie = response.getHeaders("Set-Cookie");
-				if (cookie.length == 0)
-					throw new IOException("cookie is empty. Could not generate new token.");
-				token = response.getHeaders("Set-Cookie")[0].getValue();
-				System.setProperty("token", token.substring(14, token.indexOf(';')));
-				return token.substring(0, token.indexOf(';'));
+				if (cookie.length > 0) {
+					token = cookie[0].getValue();
+					int semi = token.indexOf(';');
+					String cookieValue = semi >= 0 ? token.substring(0, semi) : token;
+					String bearer = cookieValue.startsWith(AUTHORIZATION)
+							? cookieValue.substring(AUTHORIZATION.length())
+							: cookieValue;
+					System.setProperty("token", bearer);
+					return cookieValue.startsWith(AUTHORIZATION) ? cookieValue : AUTHORIZATION + bearer;
+				}
+				// Auth manager / Keycloak may return the bearer in JSON when Set-Cookie is absent.
+				String bodyToken = extractTokenFromAuthResponseBody(responseBody);
+				if (StringUtils.isNotEmpty(bodyToken)) {
+					System.setProperty("token", bodyToken);
+					return AUTHORIZATION + bodyToken;
+				}
+				throw new IOException("cookie is empty. Could not generate new token.");
 			} catch (IOException e) {
 				throw e;
 			} catch (ParseException e) {
@@ -309,6 +322,48 @@ public class CredReqRestUtil {
 			}
 		}
 		return AUTHORIZATION + token;
+	}
+
+	/**
+	 * Pulls a bearer token from common MOSIP auth / Keycloak JSON shapes when {@code Set-Cookie}
+	 * is missing (cellbox: audit {@code cookie is empty} on notifyStatus).
+	 *
+	 * @param responseBody raw HTTP body
+	 * @return token string without {@code Authorization=} prefix, or {@code null}
+	 */
+	@SuppressWarnings("unchecked")
+	static String extractTokenFromAuthResponseBody(String responseBody) {
+		if (StringUtils.isEmpty(responseBody)) {
+			return null;
+		}
+		try {
+			Map<String, Object> root = new Gson().fromJson(responseBody, Map.class);
+			if (root == null) {
+				return null;
+			}
+			Object direct = root.get("token");
+			if (direct instanceof String s && StringUtils.isNotEmpty(s)) {
+				return s;
+			}
+			Object response = root.get("response");
+			if (response instanceof Map<?, ?> respMap) {
+				Object nested = respMap.get("token");
+				if (nested instanceof String s && StringUtils.isNotEmpty(s)) {
+					return s;
+				}
+				Object access = respMap.get("accessToken");
+				if (access instanceof String s && StringUtils.isNotEmpty(s)) {
+					return s;
+				}
+			}
+			Object accessToken = root.get("access_token");
+			if (accessToken instanceof String s && StringUtils.isNotEmpty(s)) {
+				return s;
+			}
+		} catch (RuntimeException ignored) {
+			// leave null — caller throws the original cookie-empty error
+		}
+		return null;
 	}
 
 	/**

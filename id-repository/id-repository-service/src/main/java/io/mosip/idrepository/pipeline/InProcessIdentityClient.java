@@ -12,12 +12,16 @@ import org.springframework.stereotype.Component;
 import io.mosip.idrepository.credential.store.constant.CredentialConstants;
 import io.mosip.idrepository.credential.store.exception.IdRepoException;
 import io.mosip.idrepository.core.constant.IdRepoConstants;
+import io.mosip.idrepository.core.constant.IdRepoErrorConstants;
 import io.mosip.idrepository.core.constant.IdType;
 import io.mosip.idrepository.core.dto.CredentialServiceRequestDto;
 import io.mosip.idrepository.core.dto.IdResponseDTO;
 import io.mosip.idrepository.core.exception.IdRepoAppException;
+import io.mosip.idrepository.core.logger.IdRepoLogger;
+import io.mosip.idrepository.core.security.IdRepoSecurityManager;
 import io.mosip.idrepository.identity.service.impl.IdRepoProxyServiceImpl;
 import io.mosip.idrepository.identity.validator.IdRequestValidator;
+import io.mosip.kernel.core.logger.spi.Logger;
 import io.mosip.kernel.core.util.StringUtils;
 
 /**
@@ -29,8 +33,26 @@ import io.mosip.kernel.core.util.StringUtils;
 @Component
 public class InProcessIdentityClient {
 
+	private static final Logger mosipLogger = IdRepoLogger.getLogger(InProcessIdentityClient.class);
+
 	@Value("${" + IdRepoConstants.FETCH_IDENTITY_TYPE + ":" + IdRepoConstants.FETCH_IDENTITY_TYPE_DEFAULT + "}")
 	private String identityType;
+
+	/**
+	 * Max attempts including the first when retrieve hits {@code IDR-IDC-007} after publish.
+	 * Config: {@link IdRepoConstants#IDENTITY_RETRIEVE_NO_RECORD_RETRY_ATTEMPTS}.
+	 */
+	@Value("${" + IdRepoConstants.IDENTITY_RETRIEVE_NO_RECORD_RETRY_ATTEMPTS + ":"
+			+ IdRepoConstants.IDENTITY_RETRIEVE_NO_RECORD_RETRY_ATTEMPTS_DEFAULT + "}")
+	private int noRecordRetryAttempts;
+
+	/**
+	 * Base sleep (ms) between retries, multiplied by attempt index.
+	 * Config: {@link IdRepoConstants#IDENTITY_RETRIEVE_NO_RECORD_RETRY_SLEEP_MS}.
+	 */
+	@Value("${" + IdRepoConstants.IDENTITY_RETRIEVE_NO_RECORD_RETRY_SLEEP_MS + ":"
+			+ IdRepoConstants.IDENTITY_RETRIEVE_NO_RECORD_RETRY_SLEEP_MS_DEFAULT + "}")
+	private long noRecordRetrySleepMs;
 
 	@Autowired
 	@Lazy
@@ -84,7 +106,9 @@ public class InProcessIdentityClient {
 			putIfPresent(extractionFormats, CredentialConstants.IRIS,
 					bioAttributeFormatterMap.get(CredentialConstants.IRIS));
 		}
-		return idRepoProxyService.retrieveIdentity(request.getId(), idType, identityType, extractionFormats);
+		return retrieveWithNoRecordRetry(
+				() -> idRepoProxyService.retrieveIdentity(request.getId(), idType, identityType, extractionFormats),
+				idType.name());
 	}
 
 	/**
@@ -118,7 +142,44 @@ public class InProcessIdentityClient {
 	 * @throws IdRepoAppException when identity is missing or not active
 	 */
 	public IdResponseDTO retrieveIdentityByUin(String uin) throws IdRepoAppException {
-		return idRepoProxyService.retrieveIdentity(uin, IdType.UIN, identityType, Collections.emptyMap());
+		return retrieveWithNoRecordRetry(
+				() -> idRepoProxyService.retrieveIdentity(uin, IdType.UIN, identityType, Collections.emptyMap()),
+				IdType.UIN.name());
+	}
+
+	@FunctionalInterface
+	private interface IdentityRetrieveCall {
+		IdResponseDTO get() throws IdRepoAppException;
+	}
+
+	private IdResponseDTO retrieveWithNoRecordRetry(IdentityRetrieveCall call, String idTypeLabel)
+			throws IdRepoAppException {
+		// @Value is unset under plain Mockito (@InjectMocks); treat < 1 as a single attempt.
+		int maxAttempts = Math.max(1, noRecordRetryAttempts);
+		IdRepoAppException lastNoRecord = null;
+		for (int attempt = 1; attempt <= maxAttempts; attempt++) {
+			try {
+				return call.get();
+			} catch (IdRepoAppException e) {
+				if (!IdRepoErrorConstants.NO_RECORD_FOUND.getErrorCode().equals(e.getErrorCode())
+						|| attempt == maxAttempts) {
+					throw e;
+				}
+				lastNoRecord = e;
+				mosipLogger.warn(IdRepoSecurityManager.getUser(), getClass().getSimpleName(),
+						"retrieveWithNoRecordRetry",
+						"NO_RECORD_FOUND attempt " + attempt + "/" + maxAttempts + " for idType="
+								+ idTypeLabel + "; retrying after " + (noRecordRetrySleepMs * attempt) + "ms");
+				try {
+					Thread.sleep(noRecordRetrySleepMs * attempt);
+				} catch (InterruptedException ie) {
+					Thread.currentThread().interrupt();
+					throw e;
+				}
+			}
+		}
+		throw lastNoRecord != null ? lastNoRecord
+				: new IdRepoAppException(IdRepoErrorConstants.UNKNOWN_ERROR);
 	}
 
 	private void putIfPresent(Map<String, String> target, String key, String value) {

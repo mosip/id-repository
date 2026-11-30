@@ -55,6 +55,10 @@ public class InProcessIdentityClientTest {
 	@Before
 	public void setUp() {
 		ReflectionTestUtils.setField(client, "identityType", IdRepoConstants.FETCH_IDENTITY_TYPE_DEFAULT);
+		ReflectionTestUtils.setField(client, "noRecordRetryAttempts",
+				Integer.parseInt(IdRepoConstants.IDENTITY_RETRIEVE_NO_RECORD_RETRY_ATTEMPTS_DEFAULT));
+		ReflectionTestUtils.setField(client, "noRecordRetrySleepMs",
+				Long.parseLong(IdRepoConstants.IDENTITY_RETRIEVE_NO_RECORD_RETRY_SLEEP_MS_DEFAULT));
 	}
 
 	@After

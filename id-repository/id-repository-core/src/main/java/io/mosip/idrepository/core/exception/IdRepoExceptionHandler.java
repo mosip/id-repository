@@ -19,6 +19,7 @@ import jakarta.servlet.ServletException;
 import org.apache.commons.lang3.exception.ExceptionUtils;
 import org.springframework.beans.BeansException;
 import org.springframework.beans.factory.BeanCreationException;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
@@ -32,6 +33,8 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.context.request.ServletWebRequest;
 import org.springframework.web.context.request.WebRequest;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
+
+import io.micrometer.core.instrument.MeterRegistry;
 
 import io.mosip.idrepository.core.constant.AuthAdapterErrorCode;
 import io.mosip.idrepository.core.dto.IdResponseDTO;
@@ -52,6 +55,9 @@ import org.springframework.web.servlet.resource.NoResourceFoundException;
  * MOSIP-standard {@link IdResponseDTO} error payloads with HTTP 200 (except authentication
  * failures which may return 401). Maps HTTP method and operation context to the correct
  * response {@code id} field via the injected {@code id} map.
+ * Error bodies stay on HTTP 200 for MOSIP client compatibility; each error code is also
+ * counted on the {@code idrepo.api.errors} Micrometer counter so Grafana can see failures
+ * that Istio 5xx panels miss (I8).
  * </p>
  *
  * @see IdRepoAppException
@@ -91,7 +97,11 @@ public class IdRepoExceptionHandler extends ResponseEntityExceptionHandler {
 	private static final String UPDATE = "update";
 
 	/** Structured logger for exception handling events. */
-	Logger mosipLogger = IdRepoLogger.getLogger(IdRepoExceptionHandler.class);
+	private static final Logger mosipLogger = IdRepoLogger.getLogger(IdRepoExceptionHandler.class);
+
+	/** Optional Micrometer registry; absent in unit tests that construct the handler directly. */
+	@Autowired(required = false)
+	private MeterRegistry meterRegistry;
 
 	/**
 	 * Map of operation names to MOSIP response {@code id} values
@@ -421,7 +431,25 @@ public class IdRepoExceptionHandler extends ResponseEntityExceptionHandler {
 
 		response.setVersion(EnvUtil.getAppVersion());
 
+		recordApiErrors(response);
+
 		return response;
+	}
+
+	/**
+	 * Increments {@code idrepo.api.errors} per MOSIP error code so monitoring can see
+	 * failures that return HTTP 200 with an error body (I8).
+	 *
+	 * @param response built MOSIP error payload
+	 */
+	private void recordApiErrors(IdResponseDTO response) {
+		if (meterRegistry == null || response.getErrors() == null || response.getErrors().isEmpty()) {
+			return;
+		}
+		for (ServiceError error : response.getErrors()) {
+			String code = error.getErrorCode() != null ? error.getErrorCode() : "unknown";
+			meterRegistry.counter("idrepo.api.errors", "code", code).increment();
+		}
 	}
 
 	/**

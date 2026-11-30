@@ -22,6 +22,8 @@ import java.lang.reflect.Method;
  *
  * <h2>Steps performed</h2>
  * <ol>
+ *   <li>{@link #disableMvelJitIfUnset()} — productize cellbox mitigation for concurrent MVEL
+ *       {@code VerifyError} on Java 21 (override with {@code -Dmvel2.disable.jit=false})</li>
  *   <li>{@link KernelAuthSpringFactoriesFilteringClassLoader#install(ClassLoader)} — split classpath, set context loader</li>
  *   <li>{@code Class.forName(..., filteringLoader)} — load boot application class</li>
  *   <li>Invoke {@code main} — Spring Boot starts; {@code DefaultResourceLoader} in boot app uses the same context loader</li>
@@ -32,6 +34,8 @@ import java.lang.reflect.Method;
  * @see io.mosip.idrepository.core.bootstrap.ContextClassLoaderHolder
  */
 public final class IdRepositoryLauncher {
+
+	private static final String MVEL_DISABLE_JIT = "mvel2.disable.jit";
 
 	private IdRepositoryLauncher() {
 	}
@@ -44,10 +48,22 @@ public final class IdRepositoryLauncher {
 	 * @throws Exception if class-loader installation fails or reflective {@code main} invocation fails
 	 */
 	public static void main(String[] args) throws Exception {
+		disableMvelJitIfUnset();
 		ClassLoader classLoader = KernelAuthSpringFactoriesFilteringClassLoader.install(IdRepositoryLauncher.class.getClassLoader());
 		Class<?> applicationClass = Class.forName("io.mosip.idrepository.IdRepositoryBootApplication", true,
 				classLoader);
 		Method main = applicationClass.getMethod("main", String[].class);
 		main.invoke(null, (Object) args);
+	}
+
+	/**
+	 * Sets {@code mvel2.disable.jit=true} before any MVEL class loads, unless the operator already
+	 * set the property (including {@code false} to keep ASM JIT). MVEL's {@code OptimizerFactory}
+	 * reads this flag in its static initializer and selects the reflective optimizer.
+	 */
+	static void disableMvelJitIfUnset() {
+		if (System.getProperty(MVEL_DISABLE_JIT) == null) {
+			System.setProperty(MVEL_DISABLE_JIT, "true");
+		}
 	}
 }
