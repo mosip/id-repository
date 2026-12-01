@@ -151,6 +151,10 @@ instead of an external HSM. The committed `keys/mosip-idrepo-ks.p12` matches
 the static seed in `deps/init.sql`. Keep it when resetting the database;
 replacing it prevents Key Manager from decrypting the seeded keys.
 
+Key Manager can update `keys/mosip-idrepo-ks.p12` during startup, so it may
+appear as modified in `git status`. Leave the local keystore change out of
+commits.
+
 **Local databases:** PostgreSQL runs on `localhost:5455`. The users below are
 created by `deps/init.sql`; DDL comes from [`db_scripts/`](../../db_scripts/),
 and local salts 0–999 are seeded by `init.sql`.
