@@ -267,6 +267,56 @@ public class KernelAuthSpringFactoriesFilteringClassLoaderTest {
 	}
 
 	@Test
+	public void getResourcesCachesIdenticalResultsAndSkipsKernelAuthSpi() throws Exception {
+		KernelAuthSpringFactoriesFilteringClassLoader filtering = createFilteringClassLoader();
+		String spi = "META-INF/services/java.sql.Driver";
+		List<URL> first = Collections.list(filtering.getResources(spi));
+		List<URL> second = Collections.list(filtering.getResources(spi));
+		assertTrue(first.isEmpty());
+		assertEquals(first, second);
+
+		@SuppressWarnings("unchecked")
+		Map<String, List<URL>> cache = (Map<String, List<URL>>) ReflectionTestUtils.getField(filtering,
+				"resourcesCache");
+		assertNotNull(cache);
+		assertTrue(cache.containsKey(spi));
+		assertTrue(cache.get(spi).isEmpty());
+
+		List<URL> factoriesFirst = Collections.list(filtering.getResources("META-INF/spring.factories"));
+		List<URL> factoriesSecond = Collections.list(filtering.getResources("META-INF/spring.factories"));
+		assertEquals(1, factoriesFirst.size());
+		assertEquals(factoriesFirst, factoriesSecond);
+		assertTrue(factoriesFirst.get(0).toExternalForm().contains("primary-only.jar"));
+		assertEquals(factoriesFirst, cache.get("META-INF/spring.factories"));
+	}
+
+	@Test
+	public void getResourcesSkipsCacheWhenPropertyDisabled() throws Exception {
+		String previous = System.getProperty(
+				KernelAuthSpringFactoriesFilteringClassLoader.RESOURCES_CACHE_PROPERTY);
+		try {
+			System.setProperty(KernelAuthSpringFactoriesFilteringClassLoader.RESOURCES_CACHE_PROPERTY, "false");
+			KernelAuthSpringFactoriesFilteringClassLoader filtering = createFilteringClassLoader();
+			List<URL> first = Collections.list(filtering.getResources("META-INF/spring.factories"));
+			List<URL> second = Collections.list(filtering.getResources("META-INF/spring.factories"));
+			assertEquals(1, first.size());
+			assertEquals(first, second);
+
+			@SuppressWarnings("unchecked")
+			Map<String, List<URL>> cache = (Map<String, List<URL>>) ReflectionTestUtils.getField(filtering,
+					"resourcesCache");
+			assertNotNull(cache);
+			assertTrue(cache.isEmpty());
+		} finally {
+			if (previous == null) {
+				System.clearProperty(KernelAuthSpringFactoriesFilteringClassLoader.RESOURCES_CACHE_PROPERTY);
+			} else {
+				System.setProperty(KernelAuthSpringFactoriesFilteringClassLoader.RESOURCES_CACHE_PROPERTY, previous);
+			}
+		}
+	}
+
+	@Test
 	public void kernelAuthOnlyClassLoaderDelegatesShadedPackagesToParent() throws Exception {
 		KernelAuthSpringFactoriesFilteringClassLoader filtering = createFilteringClassLoader();
 		Object kernelAuthLoader = ReflectionTestUtils.getField(filtering, "kernelAuthLoader");

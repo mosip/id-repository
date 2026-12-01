@@ -109,6 +109,18 @@ public class IdRepoConstants {
 	/** Root JSON path for the identity object. */
 	public static final String ROOT_PATH = "identity";
 
+	/** Identity / array-handle item key for the stored value. */
+	public static final String VALUE_ATTRIBUTE = "value";
+
+	/** Identity array-handle item key for the tags list. */
+	public static final String TAGS_ATTRIBUTE = "tags";
+
+	/**
+	 * Reserved word {@code handle}: schema property ({@code "handle": true}) and the tag that
+	 * marks an array item for selective handle registration.
+	 */
+	public static final String HANDLE_ATTR = "handle";
+
 	/** Config key: application version regex pattern. */
 	public static final String VERSION_PATTERN = "mosip.idrepo.application.version.pattern";
 
@@ -425,6 +437,26 @@ public class IdRepoConstants {
 	public static final String APPLICATION_VERSION_VID_DEFAULT = "v1";
 
 	// ---- Credential store / credreq config keys ----
+
+	/**
+	 * Config key: max attempts (including the first) when in-process identity retrieve
+	 * hits {@code IDR-IDC-007} after publish (VID credential race).
+	 */
+	public static final String IDENTITY_RETRIEVE_NO_RECORD_RETRY_ATTEMPTS =
+			"mosip.idrepo.identity.retrieve.no-record.retry-attempts";
+
+	/** Default for {@link #IDENTITY_RETRIEVE_NO_RECORD_RETRY_ATTEMPTS}. */
+	public static final String IDENTITY_RETRIEVE_NO_RECORD_RETRY_ATTEMPTS_DEFAULT = "4";
+
+	/**
+	 * Config key: base sleep in milliseconds between {@link #IDENTITY_RETRIEVE_NO_RECORD_RETRY_ATTEMPTS}
+	 * (multiplied by attempt index).
+	 */
+	public static final String IDENTITY_RETRIEVE_NO_RECORD_RETRY_SLEEP_MS =
+			"mosip.idrepo.identity.retrieve.no-record.retry-sleep-ms";
+
+	/** Default for {@link #IDENTITY_RETRIEVE_NO_RECORD_RETRY_SLEEP_MS}. */
+	public static final String IDENTITY_RETRIEVE_NO_RECORD_RETRY_SLEEP_MS_DEFAULT = "50";
 
 	/** Config key: credreq WebSub subscription retry count. */
 	public static final String CREDENTIAL_SUBSCRIPTION_RETRY_COUNT = "retry-count";

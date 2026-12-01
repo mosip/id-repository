@@ -45,8 +45,11 @@ import java.nio.charset.StandardCharsets;
 import java.util.*;
 
 import static io.mosip.idrepository.core.constant.IdRepoConstants.GENERATE_UIN;
+import static io.mosip.idrepository.core.constant.IdRepoConstants.HANDLE_ATTR;
 import static io.mosip.idrepository.core.constant.IdRepoConstants.ROOT_PATH;
 import static io.mosip.idrepository.core.constant.IdRepoConstants.SPLITTER;
+import static io.mosip.idrepository.core.constant.IdRepoConstants.TAGS_ATTRIBUTE;
+import static io.mosip.idrepository.core.constant.IdRepoConstants.VALUE_ATTRIBUTE;
 import static io.mosip.idrepository.core.constant.IdRepoErrorConstants.INVALID_INPUT_PARAMETER;
 import static io.mosip.idrepository.core.constant.IdRepoErrorConstants.MISSING_INPUT_PARAMETER;
 import static io.mosip.idrepository.core.constant.IdRepoErrorConstants.UIN_GENERATION_FAILED;
@@ -331,9 +334,9 @@ public class IdRepoServiceHelper {
                 if (!(item instanceof Map<?, ?> itemMap)) {
                     continue;
                 }
-                Object rawValue = itemMap.get("value");
+                Object rawValue = itemMap.get(VALUE_ATTRIBUTE);
                 if (!(rawValue instanceof String) || !StringUtils.hasText((String) rawValue)) {
-                    missingPaths.add(ROOT_PATH + "/" + handleFieldId + "/" + i + "/value");
+                    missingPaths.add(ROOT_PATH + "/" + handleFieldId + "/" + i + "/" + VALUE_ATTRIBUTE);
                 }
             }
         }
@@ -342,10 +345,11 @@ public class IdRepoServiceHelper {
 
     /**
      * Replaces {@code selectedHandles} in the identity map with the field ids that
-     * were actually accepted as handles.
+     * were actually accepted as handles (the full requested set, not the insert-only
+     * residual after an update diff).
      *
      * @param identityObjectMap        identity JSON as a map
-     * @param newSelectedHandlesMap    handles to persist; ignored when {@code null}
+     * @param newSelectedHandlesMap    accepted handles keyed by field id; ignored when {@code null}
      */
     public void updateSelectedHandleFields(Map<String, Object> identityObjectMap,
             Map<String, List<HandleDto>> newSelectedHandlesMap) {
@@ -356,6 +360,53 @@ public class IdRepoServiceHelper {
         if (identityObjectMap.containsKey(selectedHandlesFieldId)) {
             identityObjectMap.put(selectedHandlesFieldId, new ArrayList<>(newSelectedHandlesMap.keySet()));
         }
+    }
+
+    /**
+     * Diffs requested vs existing handles for an identity update.
+     * <p>
+     * Does not mutate {@code requested}. Existing hashes that are no longer requested are
+     * passed to {@code markDeleted}; hashes that already match stay out of the returned map
+     * so they are not re-inserted. Callers must rewrite {@code selectedHandles} from the
+     * full {@code requested} map, not from this residual.
+     *
+     * @param requested    handles resolved from the update request; may be {@code null}
+     * @param existing     currently stored handles; may be {@code null} or empty
+     * @param markDeleted  invoked with each handle hash that should be marked {@code DELETE}
+     * @return new handles to insert, keyed by field id (never {@code null})
+     */
+    public Map<String, List<HandleDto>> diffHandlesForUpdate(Map<String, List<HandleDto>> requested,
+            Map<String, List<HandleDto>> existing, java.util.function.Consumer<String> markDeleted) {
+        Map<String, List<HandleDto>> handlesToAdd = new HashMap<>();
+        if (requested != null) {
+            for (Map.Entry<String, List<HandleDto>> entry : requested.entrySet()) {
+                handlesToAdd.put(entry.getKey(),
+                        new ArrayList<>(entry.getValue() == null ? List.of() : entry.getValue()));
+            }
+        }
+        if (existing == null || existing.isEmpty()) {
+            return handlesToAdd;
+        }
+        for (Map.Entry<String, List<HandleDto>> existingEntry : existing.entrySet()) {
+            List<HandleDto> remainingNew = new ArrayList<>(
+                    handlesToAdd.getOrDefault(existingEntry.getKey(), List.of()));
+            for (HandleDto existingDto : existingEntry.getValue()) {
+                Optional<HandleDto> matching = remainingNew.stream()
+                        .filter(h -> Objects.equals(h.getHandleHash(), existingDto.getHandleHash()))
+                        .findFirst();
+                if (matching.isPresent()) {
+                    remainingNew.remove(matching.get());
+                } else if (markDeleted != null) {
+                    markDeleted.accept(existingDto.getHandleHash());
+                }
+            }
+            if (remainingNew.isEmpty()) {
+                handlesToAdd.remove(existingEntry.getKey());
+            } else {
+                handlesToAdd.put(existingEntry.getKey(), remainingNew);
+            }
+        }
+        return handlesToAdd;
     }
 
     /**
@@ -426,7 +477,7 @@ public class IdRepoServiceHelper {
             return dtos.isEmpty() ? Optional.empty() : Optional.of(dtos);
         }
         if (handleValue instanceof Map) {
-            Object value = ((Map<String, Object>) handleValue).get("value");
+            Object value = ((Map<String, Object>) handleValue).get(VALUE_ATTRIBUTE);
             if (value instanceof String) {
                 return buildSingleHandleDto((String) value, handleFieldId).map(List::of);
             }
@@ -450,38 +501,60 @@ public class IdRepoServiceHelper {
     }
 
     /**
-     * From a list of identity attribute values, keeps strings and map entries tagged
-     * as {@code handle} (or untagged maps, which are treated as handles).
+     * Resolves which list entries become handles (array-of-handles design).
+     * <p>
+     * Plain strings are always included. For {@code {value, tags}} objects:
+     * <ul>
+     *   <li><b>Default</b> — if no element carries a {@code handle} tag, every non-blank
+     *       {@code value} is a handle (including items with empty / other tags).</li>
+     *   <li><b>Selective</b> — if at least one element has that tag, only those tagged elements
+     *       are handles; untagged siblings are stored but not registered.</li>
+     * </ul>
      *
      * @param handleValues list value of a handle field; may be {@code null}
      * @return the string values to turn into handles
      */
-    @SuppressWarnings("unchecked")
     private List<String> getFilteredHandleValues(List<Object> handleValues) {
         List<String> values = new ArrayList<>();
         if (handleValues == null) {
             return values;
         }
+        boolean selective = false;
         for (Object item : handleValues) {
-            if (item instanceof String) {
-                values.add((String) item);
-            } else if (item instanceof Map) {
-                Map<String, Object> map = (Map<String, Object>) item;
-                Object rawValue = map.get("value");
-                if (!(rawValue instanceof String)) {
-                    continue;
+            if (item instanceof Map<?, ?> map && hasHandleTag(map)) {
+                selective = true;
+                break;
+            }
+        }
+        for (Object item : handleValues) {
+            // Plain strings have no tags: include only in default mode.
+            if (item instanceof String stringValue) {
+                if (!selective) {
+                    values.add(stringValue);
                 }
-                if (map.containsKey("tags") && map.get("tags") instanceof List) {
-                    List<?> tags = (List<?>) map.get("tags");
-                    if (tags.stream().anyMatch(tag -> "handle".equals(String.valueOf(tag)))) {
-                        values.add((String) rawValue);
-                    }
-                } else {
-                    values.add((String) rawValue);
-                }
+                continue;
+            }
+            if (!(item instanceof Map<?, ?> map)) {
+                continue;
+            }
+            Object rawValue = map.get(VALUE_ATTRIBUTE);
+            if (!(rawValue instanceof String stringValue) || !StringUtils.hasText(stringValue)) {
+                continue;
+            }
+            if (!selective || hasHandleTag(map)) {
+                values.add(stringValue);
             }
         }
         return values;
+    }
+
+    /**
+     * @param map array-handle item ({@code value} / {@code tags})
+     * @return {@code true} when {@code tags} contains the {@code handle} tag
+     */
+    private static boolean hasHandleTag(Map<?, ?> map) {
+        return map.get(TAGS_ATTRIBUTE) instanceof List<?> tags
+                && tags.stream().anyMatch(tag -> HANDLE_ATTR.equals(String.valueOf(tag)));
     }
 
     /**
@@ -496,7 +569,7 @@ public class IdRepoServiceHelper {
         try {
             paths = JsonPath.using(Configuration.builder().options(Option.AS_PATH_LIST).build())
                     .parse(schema)
-                    .read("$['properties']['identity']['properties'][*][?(@['handle']==true)]");
+                    .read("$['properties']['identity']['properties'][*][?(@['" + HANDLE_ATTR + "']==true)]");
         } catch (PathNotFoundException ex) { /*ignore this exception*/ }
 
         paths.forEach( path -> {

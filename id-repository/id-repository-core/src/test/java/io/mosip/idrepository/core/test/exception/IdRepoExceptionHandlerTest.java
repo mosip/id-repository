@@ -19,6 +19,7 @@ import org.mockito.junit.MockitoJUnitRunner;
 
 import com.fasterxml.jackson.databind.exc.InvalidFormatException;
 
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import io.mosip.idrepository.core.constant.IdRepoErrorConstants;
 import io.mosip.idrepository.core.dto.IdResponseDTO;
 import io.mosip.idrepository.core.exception.AuthenticationException;
@@ -197,6 +198,18 @@ public class IdRepoExceptionHandlerTest {
 			assertEquals(IdRepoErrorConstants.INVALID_REQUEST.getErrorCode(), e.getErrorCode());
 			assertEquals(IdRepoErrorConstants.INVALID_REQUEST.getErrorMessage(), e.getMessage());
 		});
+	}
+
+	@Test
+	public void testHandleIdAppExceptionRecordsMicrometerCounter() {
+		SimpleMeterRegistry registry = new SimpleMeterRegistry();
+		ReflectionTestUtils.setField(handler, "meterRegistry", registry);
+		when(request.getHttpMethod()).thenReturn(HttpMethod.POST);
+		ResponseEntity<Object> entity = ReflectionTestUtils.invokeMethod(handler, "handleIdAppException",
+				new IdRepoAppException(IdRepoErrorConstants.FILE_STORAGE_ACCESS_ERROR), request);
+		assertEquals(HttpStatus.OK, entity.getStatusCode());
+		assertEquals(1.0, registry.counter("idrepo.api.errors", "code",
+				IdRepoErrorConstants.FILE_STORAGE_ACCESS_ERROR.getErrorCode()).count(), 0.0);
 	}
 
 	/**

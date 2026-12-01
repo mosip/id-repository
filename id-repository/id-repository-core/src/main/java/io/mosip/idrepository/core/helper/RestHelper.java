@@ -17,6 +17,7 @@ import java.util.regex.Pattern;
 import jakarta.annotation.PostConstruct;
 import javax.validation.Valid;
 
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.ApplicationContext;
@@ -40,7 +41,6 @@ import io.mosip.idrepository.core.exception.IdRepoRetryException;
 import io.mosip.idrepository.core.exception.RestServiceException;
 import io.mosip.idrepository.core.logger.IdRepoLogger;
 import io.mosip.idrepository.core.security.IdRepoSecurityManager;
-import io.mosip.idrepository.core.util.RestUtil;
 import io.mosip.kernel.core.exception.ExceptionUtils;
 import io.mosip.kernel.core.exception.ServiceError;
 import io.mosip.kernel.core.logger.spi.Logger;
@@ -140,6 +140,9 @@ public class RestHelper {
 
 	/** Structured logger for REST helper operations. */
 	private static final Logger mosipLogger = IdRepoLogger.getLogger(RestHelper.class);
+
+	/** SLF4J level check so {@link #summarizeRequestBody} is not built when debug is off. */
+	private static final org.slf4j.Logger BODY_LOG = LoggerFactory.getLogger(RestHelper.class);
 
 	/** Reactive HTTP client; resolved from context in {@link #init()} if not constructor-injected. */
 	private WebClient webClient;
@@ -302,8 +305,11 @@ public class RestHelper {
 
 		if (request.getRequestBody() != null) {
 			String requestJson = writeJsonBody(request.getRequestBody());
-			mosipLogger.info(IdRepoSecurityManager.getUser(), CLASS_REST_HELPER, LOG_HTTP_EXCHANGE,
-					"request body=" + summarizeRequestBody(requestJson));
+			// Summarizing re-parses large bodies (biometrics); only do it when debug is on (I12).
+			if (BODY_LOG.isDebugEnabled()) {
+				mosipLogger.debug(IdRepoSecurityManager.getUser(), CLASS_REST_HELPER, LOG_HTTP_EXCHANGE,
+						"request body=" + summarizeRequestBody(requestJson));
+			}
 			exchange = requestBodySpec.contentType(MediaType.APPLICATION_JSON).bodyValue(requestJson).retrieve();
 		} else {
 			exchange = requestBodySpec.retrieve();
@@ -337,19 +343,26 @@ public class RestHelper {
 	}
 
 	/**
-	 * Parses a MOSIP JSON response: checks the raw {@code errors} array first, then deserializes.
+	 * Parses a MOSIP JSON response once: reads the tree, checks {@code errors}, then converts
+	 * to {@code responseType} (avoids a second {@code readValue} of the same body).
 	 *
 	 * @param body         raw response body string
 	 * @param responseType target type for successful deserialization
 	 * @return mono of the typed body, or {@link Mono#error} with {@link RestServiceException}
 	 */
 	private Mono<Object> parseResponseBodyMono(String body, Class<?> responseType) {
-		if (RestUtil.containsError(body, mapper)) {
-			mosipLogger.error(IdRepoSecurityManager.getUser(), CLASS_REST_HELPER, CHECK_ERROR_RESPONSE,
-					"MOSIP error response body=" + body);
-			return Mono.error(new RestServiceException(CLIENT_ERROR, body, readResponseBody(body, responseType)));
+		try {
+			JsonNode tree = mapper.readTree(body);
+			Object typed = convertTree(tree, responseType);
+			if (hasMosipErrors(tree)) {
+				mosipLogger.error(IdRepoSecurityManager.getUser(), CLASS_REST_HELPER, CHECK_ERROR_RESPONSE,
+						"MOSIP error response body=" + body);
+				return Mono.error(new RestServiceException(CLIENT_ERROR, body, typed));
+			}
+			return Mono.just(typed);
+		} catch (IOException e) {
+			throw new UncheckedIOException(e);
 		}
-		return Mono.just(readResponseBody(body, responseType));
 	}
 
 	/**
@@ -441,22 +454,6 @@ public class RestHelper {
 	}
 
 	/**
-	 * Deserializes a JSON body to {@code responseType} using Jackson 2.
-	 *
-	 * @param body         raw JSON
-	 * @param responseType target class
-	 * @return deserialized object
-	 * @throws UncheckedIOException if parsing fails
-	 */
-	private Object readResponseBody(String body, Class<?> responseType) {
-		try {
-			return mapper.readValue(body, responseType);
-		} catch (IOException e) {
-			throw new UncheckedIOException(e);
-		}
-	}
-
-	/**
 	 * Walks the cause chain and returns the first {@link RestServiceException}, if any.
 	 *
 	 * @param error throwable from a blocked reactive call
@@ -476,23 +473,24 @@ public class RestHelper {
 	 * <p>
 	 * Used after sync decode for non-String / non-{@code byte[]} response types. A null response
 	 * or present {@code errors} array throws {@link RestServiceException} with {@code CLIENT_ERROR}.
+	 * Uses {@link ObjectMapper#valueToTree} (or the node itself) instead of serialize+reparse.
 	 * </p>
 	 *
 	 * @param response     deserialized response object
-	 * @param responseType expected type (used when re-reading the error body)
+	 * @param responseType expected type (used when building the typed error payload)
 	 * @throws RestServiceException if the body is null, contains MOSIP errors, or cannot be inspected
 	 */
 	private void checkErrorResponse(Object response, Class<?> responseType) throws RestServiceException {
 		try {
 			if (Objects.nonNull(response)) {
-				ObjectNode responseNode = mapper.readValue(mapper.writeValueAsBytes(response), ObjectNode.class);
-				if (responseNode.has(ERRORS) && !responseNode.get(ERRORS).isNull() && responseNode.get(ERRORS).isArray()
-						&& responseNode.get(ERRORS).size() > 0) {
+				JsonNode responseNode = response instanceof JsonNode jsonNode ? jsonNode : mapper.valueToTree(response);
+				if (hasMosipErrors(responseNode)) {
 					mosipLogger.error(IdRepoSecurityManager.getUser(), CLASS_REST_HELPER, CHECK_ERROR_RESPONSE,
 							THROWING_REST_SERVICE_EXCEPTION + UNKNOWN_ERROR_LOG
 									+ responseNode.get(ERRORS).toString());
-					throw new RestServiceException(CLIENT_ERROR, responseNode.toString(),
-							mapper.readValue(responseNode.toString().getBytes(), responseType));
+					Object typed = responseType.isInstance(response) ? response
+							: convertTree(responseNode, responseType);
+					throw new RestServiceException(CLIENT_ERROR, responseNode.toString(), typed);
 				}
 			} else {
 				mosipLogger.error(IdRepoSecurityManager.getUser(), CLASS_REST_HELPER, CHECK_ERROR_RESPONSE,
@@ -504,6 +502,35 @@ public class RestHelper {
 					THROWING_REST_SERVICE_EXCEPTION + UNKNOWN_ERROR_LOG + e.getMessage());
 			throw new RestServiceException(UNKNOWN_ERROR, e);
 		}
+	}
+
+	/**
+	 * Reports whether a MOSIP response tree has a non-empty {@code errors} array.
+	 *
+	 * @param tree parsed response, or {@code null}
+	 * @return {@code true} when {@code errors} is a non-empty array
+	 */
+	private static boolean hasMosipErrors(JsonNode tree) {
+		if (tree == null || !tree.isObject()) {
+			return false;
+		}
+		JsonNode errors = tree.get(ERRORS);
+		return errors != null && !errors.isNull() && errors.isArray() && !errors.isEmpty();
+	}
+
+	/**
+	 * Converts a JSON tree to {@code responseType} without re-parsing a string.
+	 *
+	 * @param tree         parsed JSON
+	 * @param responseType target type
+	 * @return typed value
+	 * @throws IOException if conversion fails
+	 */
+	private Object convertTree(JsonNode tree, Class<?> responseType) throws IOException {
+		if (responseType.isInstance(tree)) {
+			return tree;
+		}
+		return mapper.treeToValue(tree, responseType);
 	}
 
 	/**
