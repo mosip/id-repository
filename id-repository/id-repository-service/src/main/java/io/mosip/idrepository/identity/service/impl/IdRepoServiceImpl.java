@@ -1793,8 +1793,9 @@ public class IdRepoServiceImpl implements IdRepoService<IdRequestDTO, Uin> {
 
 	/**
 	 * Compares requested handles with those already stored for the UIN: leftover hashes are
-	 * marked {@code DELETE}, matching hashes are dropped from the returned map so they are
-	 * not re-inserted, and {@code selectedHandles} on the request identity is rewritten.
+	 * marked {@code DELETE}, matching hashes are dropped from the insert map so they are
+	 * not re-inserted. {@code selectedHandles} on the request identity is rewritten from the
+	 * <em>full</em> requested set (unchanged fields stay selected).
 	 *
 	 * @param request identity update request
 	 * @param uinObject persisted identity
@@ -1808,41 +1809,23 @@ public class IdRepoServiceImpl implements IdRepoService<IdRequestDTO, Uin> {
 		existingIdentityRequestDto.setIdentity(convertToObject(uinObject.getUinData(), ObjectNode.class));
 		Map<String, List<HandleDto>> existingSelectedHandlesMap = idRepoServiceHelper
 				.getSelectedHandles(existingIdentityRequestDto, null);
-		Map<String, List<HandleDto>> newSelectedHandlesMap = checkAndGetHandles(request, uinObject.getUinHash(),
+		Map<String, List<HandleDto>> requestedHandlesMap = checkAndGetHandles(request, uinObject.getUinHash(),
 				existingSelectedHandlesMap, method);
-		if (newSelectedHandlesMap == null) {
-			newSelectedHandlesMap = new HashMap<>();
+		if (requestedHandlesMap == null) {
+			requestedHandlesMap = new HashMap<>();
 		}
 
-		if (existingSelectedHandlesMap != null && !existingSelectedHandlesMap.isEmpty()) {
-			for (Map.Entry<String, List<HandleDto>> existingEntry : existingSelectedHandlesMap.entrySet()) {
-				List<HandleDto> requested = newSelectedHandlesMap.get(existingEntry.getKey());
-				List<HandleDto> remainingNew = new ArrayList<>(requested == null ? List.of() : requested);
-				for (HandleDto existingDto : existingEntry.getValue()) {
-					Optional<HandleDto> matching = remainingNew.stream()
-							.filter(h -> Objects.equals(h.getHandleHash(), existingDto.getHandleHash()))
-							.findFirst();
-					if (matching.isPresent()) {
-						remainingNew.remove(matching.get());
-					} else {
-						handleRepo.updateStatusByHandleHash(existingDto.getHandleHash(),
-								HandleStatusLifecycle.DELETE.name());
-					}
-				}
-				if (remainingNew.isEmpty()) {
-					newSelectedHandlesMap.remove(existingEntry.getKey());
-				} else {
-					newSelectedHandlesMap.put(existingEntry.getKey(), remainingNew);
-				}
-			}
-		}
+		Map<String, List<HandleDto>> handlesToAdd = idRepoServiceHelper.diffHandlesForUpdate(requestedHandlesMap,
+				existingSelectedHandlesMap,
+				hash -> handleRepo.updateStatusByHandleHash(hash, HandleStatusLifecycle.DELETE.name()));
 
 		Map<String, Object> identityObjectMap = mapper.convertValue(request.getRequest().getIdentity(),
 				new TypeReference<Map<String, Object>>() {
 				});
-		idRepoServiceHelper.updateSelectedHandleFields(identityObjectMap, newSelectedHandlesMap);
+		// Must use the full requested set — not handlesToAdd — or unchanged fields drop out of selectedHandles.
+		idRepoServiceHelper.updateSelectedHandleFields(identityObjectMap, requestedHandlesMap);
 		request.getRequest().setIdentity(identityObjectMap);
-		return newSelectedHandlesMap;
+		return handlesToAdd;
 	}
 
 	/**

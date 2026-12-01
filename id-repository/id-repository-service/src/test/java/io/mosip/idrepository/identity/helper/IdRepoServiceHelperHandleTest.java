@@ -1,14 +1,17 @@
 package io.mosip.idrepository.identity.helper;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.when;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicReference;
 
 import org.junit.Before;
 import org.junit.Test;
@@ -103,6 +106,137 @@ public class IdRepoServiceHelperHandleTest {
 	}
 
 	@Test
+	public void testSelectiveModeExcludesUntaggedSibling() throws Exception {
+		// Design: any "handle" tag → only tagged values; untagged {value} is not a handle.
+		Map<String, Object> tagged = new HashMap<>();
+		tagged.put("value", "a@x.com");
+		tagged.put("tags", List.of("handle"));
+		Map<String, Object> untagged = new HashMap<>();
+		untagged.put("value", "b@x.com");
+		Map<String, Object> identity = new HashMap<>();
+		identity.put("IDSchemaVersion", 0.1);
+		identity.put("selectedHandles", List.of("email"));
+		identity.put("email", List.of(tagged, untagged));
+		Map<String, Object> request = Map.of("identity", identity);
+
+		Map<String, List<HandleDto>> handles = helper.getSelectedHandles(request, null);
+
+		assertEquals(1, handles.get("email").size());
+		assertEquals("a@x.com@email", handles.get("email").get(0).getHandle());
+	}
+
+	@Test
+	public void testSelectiveModeExcludesPlainStringSibling() throws Exception {
+		Map<String, Object> tagged = new HashMap<>();
+		tagged.put("value", "a@x.com");
+		tagged.put("tags", List.of("handle"));
+		Map<String, Object> identity = new HashMap<>();
+		identity.put("IDSchemaVersion", 0.1);
+		identity.put("selectedHandles", List.of("email"));
+		identity.put("email", List.of(tagged, "plain@x.com"));
+		Map<String, Object> request = Map.of("identity", identity);
+
+		Map<String, List<HandleDto>> handles = helper.getSelectedHandles(request, null);
+
+		assertEquals(1, handles.get("email").size());
+		assertEquals("a@x.com@email", handles.get("email").get(0).getHandle());
+	}
+
+	@Test
+	public void testDefaultModeAllValuesWhenNoHandleTag() throws Exception {
+		Map<String, Object> first = new HashMap<>();
+		first.put("value", "a@x.com");
+		Map<String, Object> second = new HashMap<>();
+		second.put("value", "b@x.com");
+		second.put("tags", List.of("notification"));
+		Map<String, Object> identity = new HashMap<>();
+		identity.put("IDSchemaVersion", 0.1);
+		identity.put("selectedHandles", List.of("email"));
+		identity.put("email", List.of(first, second));
+		Map<String, Object> request = Map.of("identity", identity);
+
+		Map<String, List<HandleDto>> handles = helper.getSelectedHandles(request, null);
+
+		assertEquals(2, handles.get("email").size());
+		assertEquals("a@x.com@email", handles.get("email").get(0).getHandle());
+		assertEquals("b@x.com@email", handles.get("email").get(1).getHandle());
+	}
+
+	@Test
+	public void testDualHandleAndNotificationTags() throws Exception {
+		Map<String, Object> dual = new HashMap<>();
+		dual.put("value", "a@x.com");
+		dual.put("tags", List.of("notification", "handle"));
+		Map<String, Object> notifyOnly = new HashMap<>();
+		notifyOnly.put("value", "b@x.com");
+		notifyOnly.put("tags", List.of("notification"));
+		Map<String, Object> identity = new HashMap<>();
+		identity.put("IDSchemaVersion", 0.1);
+		identity.put("selectedHandles", List.of("email"));
+		identity.put("email", List.of(dual, notifyOnly));
+		Map<String, Object> request = Map.of("identity", identity);
+
+		Map<String, List<HandleDto>> handles = helper.getSelectedHandles(request, null);
+
+		assertEquals(1, handles.get("email").size());
+		assertEquals("a@x.com@email", handles.get("email").get(0).getHandle());
+	}
+
+	@Test
+	public void testEmptyTagsTreatedAsDefaultMode() throws Exception {
+		Map<String, Object> emptyTags = new HashMap<>();
+		emptyTags.put("value", "a@x.com");
+		emptyTags.put("tags", List.of());
+		Map<String, Object> identity = new HashMap<>();
+		identity.put("IDSchemaVersion", 0.1);
+		identity.put("selectedHandles", List.of("email"));
+		identity.put("email", List.of(emptyTags));
+		Map<String, Object> request = Map.of("identity", identity);
+
+		Map<String, List<HandleDto>> handles = helper.getSelectedHandles(request, null);
+
+		assertEquals(1, handles.get("email").size());
+		assertEquals("a@x.com@email", handles.get("email").get(0).getHandle());
+	}
+
+	@Test
+	public void testHandleTagIsCaseSensitive() throws Exception {
+		Map<String, Object> wrongCase = new HashMap<>();
+		wrongCase.put("value", "a@x.com");
+		wrongCase.put("tags", List.of("HANDLE"));
+		Map<String, Object> identity = new HashMap<>();
+		identity.put("IDSchemaVersion", 0.1);
+		identity.put("selectedHandles", List.of("email"));
+		identity.put("email", List.of(wrongCase));
+		Map<String, Object> request = Map.of("identity", identity);
+
+		Map<String, List<HandleDto>> handles = helper.getSelectedHandles(request, null);
+
+		// No lowercase "handle" → default mode → value still registered.
+		assertEquals(1, handles.get("email").size());
+	}
+
+	@Test
+	public void testBlankValuesSkipped() throws Exception {
+		Map<String, Object> blank = new HashMap<>();
+		blank.put("value", "   ");
+		blank.put("tags", List.of("handle"));
+		Map<String, Object> ok = new HashMap<>();
+		ok.put("value", "a@x.com");
+		ok.put("tags", List.of("handle"));
+		Map<String, Object> identity = new HashMap<>();
+		identity.put("IDSchemaVersion", 0.1);
+		identity.put("selectedHandles", List.of("email"));
+		identity.put("email", List.of(blank, ok));
+		Map<String, Object> request = Map.of("identity", identity);
+
+		Map<String, List<HandleDto>> handles = helper.getSelectedHandles(request, null);
+
+		assertEquals(1, handles.get("email").size());
+		assertEquals("a@x.com@email", handles.get("email").get(0).getHandle());
+	}
+
+	@Test
 	public void testKeepExistingOnPartialUpdate() throws Exception {
 		HandleDto existing = new HandleDto("keep@phone", "1_hash");
 		Map<String, List<HandleDto>> existingMap = Map.of("phone", List.of(existing));
@@ -127,6 +261,53 @@ public class IdRepoServiceHelperHandleTest {
 
 		assertEquals(List.of("phone"), identity.get("selectedHandles"));
 		assertTrue(((List<?>) identity.get("selectedHandles")).contains("phone"));
+	}
+
+	@Test
+	public void testDiffHandlesForUpdate_unchangedFieldStaysOutOfInsertMap() {
+		HandleDto existing = new HandleDto("a@email", "hash-a");
+		Map<String, List<HandleDto>> requested = new HashMap<>();
+		requested.put("email", List.of(new HandleDto("a@email", "hash-a")));
+		requested.put("phone", List.of(new HandleDto("9@phone", "hash-p")));
+		Map<String, List<HandleDto>> existingMap = Map.of("email", List.of(existing));
+
+		List<String> deleted = new ArrayList<>();
+		Map<String, List<HandleDto>> toAdd = helper.diffHandlesForUpdate(requested, existingMap, deleted::add);
+
+		assertTrue(deleted.isEmpty());
+		assertFalse(toAdd.containsKey("email")); // unchanged — do not re-insert
+		assertEquals(1, toAdd.get("phone").size());
+		// Full requested set still has both keys for selectedHandles rewrite
+		assertEquals(2, requested.size());
+		assertTrue(requested.containsKey("email"));
+	}
+
+	@Test
+	public void testDiffHandlesForUpdate_marksDroppedHashDelete() {
+		HandleDto oldHandle = new HandleDto("old@email", "hash-old");
+		Map<String, List<HandleDto>> requested = Map.of("email",
+				List.of(new HandleDto("new@email", "hash-new")));
+		Map<String, List<HandleDto>> existingMap = Map.of("email", List.of(oldHandle));
+		AtomicReference<String> deleted = new AtomicReference<>();
+
+		Map<String, List<HandleDto>> toAdd = helper.diffHandlesForUpdate(requested, existingMap, deleted::set);
+
+		assertEquals("hash-old", deleted.get());
+		assertEquals(1, toAdd.get("email").size());
+		assertEquals("hash-new", toAdd.get("email").get(0).getHandleHash());
+	}
+
+	@Test
+	public void testDiffHandlesForUpdate_deselectedFieldDeletesAll() {
+		HandleDto existing = new HandleDto("a@email", "hash-a");
+		Map<String, List<HandleDto>> requested = new HashMap<>(); // email deselected
+		Map<String, List<HandleDto>> existingMap = Map.of("email", List.of(existing));
+		List<String> deleted = new ArrayList<>();
+
+		Map<String, List<HandleDto>> toAdd = helper.diffHandlesForUpdate(requested, existingMap, deleted::add);
+
+		assertEquals(List.of("hash-a"), deleted);
+		assertTrue(toAdd.isEmpty());
 	}
 
 	@Test
@@ -164,11 +345,9 @@ public class IdRepoServiceHelperHandleTest {
 	@Test
 	public void testToVerifiedAttributeNamesFlattensV2Metadata() throws Exception {
 		ObjectMapper mapper = new ObjectMapper();
-		// v1: claim-name strings pass through
 		assertEquals(List.of("fullName", "email"),
 				IdRepoServiceHelper.toVerifiedAttributeNames(
 						mapper.readTree("[\"fullName\",\"email\"]")));
-		// v2: VerificationMetadata.claims → flat List<String> for ResponseDTO
 		assertEquals(List.of("fullName", "dateOfBirth", "email"),
 				IdRepoServiceHelper.toVerifiedAttributeNames(mapper.readTree("""
 						[
