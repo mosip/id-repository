@@ -1059,7 +1059,7 @@ public class IdRepoServiceImpl implements IdRepoService<IdRequestDTO, Uin> {
 				return false;
 			}
 			for (Object key : map.keySet()) {
-				if (!VALUE.equals(key) && !"tags".equals(key)) {
+				if (!VALUE.equals(key) && !TAGS_ATTRIBUTE.equals(key)) {
 					return false;
 				}
 			}
