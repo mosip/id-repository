@@ -12,7 +12,7 @@ Functional API tests (REST Assured + TestNG) for identity, VID, drafts, auth-typ
 ## Prerequisites
 
 - JDK **21**
-- Maven **3.9.x**
+- Maven **3.9.6 or later**
 - Lombok
 
 Windows: Git Bash optional.

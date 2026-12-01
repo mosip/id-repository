@@ -2,6 +2,10 @@
 
 Key Manager uses **PKCS12** under `keys/` (not SoftHSM). `mosip-idrepo-ks.p12` is committed so it stays paired with the static seed in `init.sql`.
 
+After starting the local stack, `git status` may show `keys/mosip-idrepo-ks.p12`
+as modified. Key Manager can update this keystore during startup. This is
+expected. Leave the local keystore change out of commits.
+
 ## Required for keymanager-service
 
 | File | Password | Purpose |
