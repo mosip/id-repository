@@ -81,6 +81,11 @@ EOF
 
 stop_app() {
   info "Stopping host id-repository-service if it is running..."
+  if ! command -v pgrep >/dev/null 2>&1; then
+    info "WARNING: pgrep not found, cannot stop a running id-repository-service jar."
+    info "         Git Bash on Windows: export PATH=\"\$PATH:/c/msys64/usr/bin\" (see LOCAL-DEV-SETUP.md)"
+    return 0
+  fi
   local pids
   pids="$(pgrep -f 'id-repository-service.*\.jar' || true)"
   if [[ -n "$pids" ]]; then
@@ -93,6 +98,47 @@ stop_app() {
       kill -9 $pids 2>/dev/null || true
     fi
   fi
+}
+
+# PIDs listening on :8090. Windows netstat under Git Bash; lsof elsewhere.
+port_8090_pids() {
+  case "$OSTYPE" in
+    msys*|cygwin*)
+      netstat -ano 2>/dev/null \
+        | awk '$2 ~ /:8090$/ && $4 ~ /^LISTEN/ {print $5}' \
+        | sort -u || true
+      ;;
+    *)
+      if command -v lsof >/dev/null 2>&1; then
+        lsof -nP -tiTCP:8090 -sTCP:LISTEN 2>/dev/null | sort -u || true
+      fi
+      ;;
+  esac
+}
+
+# Refuse to start when something else (e.g. an IDE run) already owns :8090. Never kills it.
+# On Linux, ss covers a missing lsof or a listener owned by another user.
+check_port_free() {
+  local pids p listeners
+  pids="$(port_8090_pids)"
+  if [[ -z "$pids" && "$OSTYPE" == linux* ]] && command -v ss >/dev/null 2>&1; then
+    listeners="$(ss -H -ltnp 'sport = :8090' 2>/dev/null || true)"
+    if [[ -n "$listeners" ]]; then
+      pids="$(printf '%s\n' "$listeners" \
+        | grep -Eo 'pid=[0-9]+' | cut -d= -f2 | sort -u || true)"
+      if [[ -z "$pids" ]]; then
+        die "Port 8090 is already in use. The owning PID is unavailable. Free the port, then rerun."
+      fi
+    fi
+  fi
+  [[ -z "$pids" ]] && return 0
+  echo "ERROR: port 8090 is already in use by:" >&2
+  for p in $pids; do
+    ps -o pid=,args= -p "$p" >&2 2>/dev/null \
+      || tasklist //FI "PID eq $p" //NH >&2 2>/dev/null \
+      || echo "  PID $p" >&2
+  done
+  die "Stop that process (IDE stop button, or: kill <PID>; Windows: taskkill //PID <PID> //F), then rerun."
 }
 
 find_jar() {
@@ -133,6 +179,7 @@ cmd_sonar() {
 cmd_run() {
   local do_build="${1:-1}"
   stop_app
+  check_port_free
   if [[ "$do_build" -eq 1 ]]; then
     mvn_package
   fi

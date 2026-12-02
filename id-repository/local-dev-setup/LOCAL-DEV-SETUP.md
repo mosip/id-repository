@@ -48,6 +48,27 @@ Docker dependencies are running from either quick or manual setup.
 
 On Windows, use `curl.exe` if PowerShell treats `curl` as an alias.
 
+**Windows Git Bash and `pgrep`:** `run-idrepo-local.sh` uses `pgrep` to find
+and stop a running ID Repository JAR. Git Bash does not always include it. If
+the script prints `pgrep not found`, add the MSYS2 `usr/bin` directory to
+`PATH`. The path below is the default MSYS2 install location; adjust it if
+MSYS2 is installed elsewhere.
+
+```bash
+export PATH="$PATH:/c/msys64/usr/bin"
+which pgrep        # expect /c/msys64/usr/bin/pgrep
+pgrep --version    # expect a procps-ng version line
+```
+
+To keep the change for new terminals:
+
+```bash
+echo 'export PATH="$PATH:/c/msys64/usr/bin"' >> ~/.bashrc
+source ~/.bashrc
+```
+
+`run-idrepo-local.bat` does not need `pgrep`.
+
 **Memory:** The Docker dependencies need memory in addition to the host Java
 process. If Docker Desktop is limited to 6 GB, start the dependencies with
 `./run-local-stack.sh up-low-mem`, which uses a low-memory overlay of about
@@ -146,8 +167,11 @@ authentication and role permissions with WireMock test tokens.
 See [Call the APIs](#call-the-apis) for how to get and use a WireMock test
 token.
 
-**Key Manager keystore:** The local Key Manager uses a PKCS12 keystore file
-instead of an external HSM. The committed `keys/mosip-idrepo-ks.p12` matches
+**Key Manager keystore (HSM and ZK / master keys):** No manual action is
+needed. Do not run `bootstrap.sh`, `keys-generator.jar`, or any key
+generation step for local setup; the information below is for reference only.
+
+The local Key Manager uses a PKCS12 keystore file instead of an external HSM. The committed `keys/mosip-idrepo-ks.p12` matches
 the static seed in `deps/init.sql`. Keep it when resetting the database;
 replacing it prevents Key Manager from decrypting the seeded keys.
 
@@ -359,6 +383,28 @@ curl -s "http://localhost:8082/v1/masterdata/idschema/latest?schemaVersion=0"
    run-local-smoke.bat smoke
    ```
 
+   Windows PowerShell:
+
+   ```powershell
+   cd api-test
+   .\run-local-smoke.bat smoke
+   ```
+
+   The scripts are in `api-test/`, not `local-dev-setup/`. Running
+   `./run-local-smoke.sh` from `local-dev-setup` fails with
+   `No such file or directory`.
+
+   The run ends with the exit code and log location, for example:
+
+   ```text
+   ===== run-local-smoke end exit=0 =====
+   Log written: <repo>/api-test/.local/logs/run-local-smoke-<timestamp>.log
+   ```
+
+   `exit=0` means the runner completed normally. Check the HTML report
+   under `api-test/testng-report/` for pass, fail, and skip counts; see
+   [Reports](../../api-test/README.md#reports).
+
    For the full regression suite and report locations, see the
    [API test guide](../../api-test/README.md). Some handle-specific tests need
    a different [local ID schema](#switch-the-local-id-schema).
@@ -410,6 +456,27 @@ When adding an identity, use a UIN returned by
 `IDR-IDC-002`. For a draft request, include `?UIN=` only if that UIN already
 exists in `idrepo.uin`. With an empty database, add the identity first or omit
 the parameter.
+
+#### Add an identity
+
+This works the same after Quick setup or Manual setup. It uses the Postman
+collection above, which already has a valid request body.
+
+1. Run **00 - Auth (WireMock) → Client token (idrepo)** and copy
+   `response.token` into the cookie as described above.
+2. Run **01 - Dependencies (WireMock) → Generate UIN** and set the collection
+   variable `uin` to `response.uin`.
+3. Set the collection variable `registrationId` to a new value (any unused
+   numeric RID).
+4. Run **02 - Identity → Add Identity**
+   (`POST /idrepository/v1/identity/`).
+
+**Expected result:** HTTP 200 with `"errors": null` and
+`response.status` = `ACTIVATED`.
+
+**Verify:** Run **02 - Identity → Retrieve Identity (idvid)** with the same
+UIN; it returns the identity. If you get an error, see
+[`IDR-IDC-002`, `IDR-IDC-007`, or `IDR-IDC-012`](#idr-idc-002-idr-idc-007-or-idr-idc-012-when-adding-an-identity).
 
 ### Switch the local ID schema
 
@@ -650,6 +717,28 @@ startup.
 **Solution:** Start it with `./run-idrepo-local.sh run` (or
 `run-idrepo-local.bat run`) and check `.local/logs/`. Run
 `./run-local-stack.sh status` to confirm that the dependencies are healthy.
+
+### `Port 8090 was already in use`, or the run script says port 8090 is in use
+
+**Possible cause:** Another ID Repository instance is running, often one
+started from IntelliJ IDEA or VS Code, or a different application uses port
+8090.
+
+**Solution:** `run-idrepo-local.sh run` / `start` (and the `.bat`
+equivalents) stop an earlier JAR started by the script. They do not stop other
+processes. If port 8090 is still taken, they print the PID and command line and
+exit without starting. Stop that process from the IDE, or:
+
+```bash
+kill <PID>                      # macOS / Linux
+taskkill //PID <PID> //F        # Git Bash on Windows
+```
+
+```bat
+taskkill /PID <PID> /F
+```
+
+Then run the script again.
 
 ### Config Server connection refused, or unresolved placeholder `mosip.idrepo.crypto.refId.uin`
 

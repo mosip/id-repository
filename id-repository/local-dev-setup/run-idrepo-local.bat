@@ -218,6 +218,11 @@ exit /b 0
 
 :run
 call :stop_app
+call :check_port_free
+if errorlevel 1 (
+  endlocal
+  exit /b 1
+)
 if /i "%DO_BUILD%"=="1" (
   call :mvn_package
   if errorlevel 1 (
@@ -331,3 +336,8 @@ exit /b 0
 echo Stopping host id-repository-service if it is running...
 powershell -NoProfile -Command "Get-CimInstance Win32_Process | Where-Object { $_.Name -eq 'java.exe' -and $_.CommandLine -like '*id-repository-service*.jar*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }"
 exit /b 0
+
+REM Refuse to start when something else (e.g. an IDE run) already owns :8090. Never kills it.
+:check_port_free
+powershell -NoProfile -Command "$c = Get-NetTCPConnection -LocalPort 8090 -State Listen -ErrorAction SilentlyContinue; if (-not $c) { exit 0 }; Write-Host 'ERROR: port 8090 is already in use by:'; $c.OwningProcess | Sort-Object -Unique | ForEach-Object { $p = Get-CimInstance Win32_Process -Filter ('ProcessId=' + $_); Write-Host ('  PID ' + $_ + '  ' + $p.CommandLine) }; Write-Host 'Stop that process (IDE stop button, or: taskkill /PID <PID> /F), then rerun.'; exit 1"
+exit /b %ERRORLEVEL%
