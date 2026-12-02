@@ -108,14 +108,15 @@ public class MosipTestRunner {
 	 * {@code System.exit(0)}. Test data is left in the DB after the run for inspection; the next
 	 * run's setup deletes it.
 	 * <p>
-	 * Any setup or run failure is logged and rethrown (checked exceptions wrapped in
-	 * {@link RuntimeException}); Keycloak users are still removed. Locally, a schema bootstrap failure is
+	 * Any setup or run failure is logged and the JVM exits with status 1; Keycloak users are still
+	 * removed. Locally, a schema bootstrap failure is
 	 * reported with a hint that the WireMock admin-auth stub is broken.
 	 *
 	 * @param arg not used; configuration comes from system properties and the idrepo properties
 	 */
 	public static void main(String[] arg) {
 
+		int exitCode = 0;
 		try {
 			LOGGER.info("** ------------- API Test Rig Run Started --------------------------------------------- **");
 
@@ -212,10 +213,10 @@ public class MosipTestRunner {
 			startTestRunner();
 		} catch (Exception e) {
 			LOGGER.error("Exception", e);
-			throw new RuntimeException(e);
+			exitCode = 1;
 		} catch (Error e) {
 			LOGGER.fatal("Fatal error during test run", e);
-			throw e;
+			exitCode = 1;
 		} finally {
 			OTPListener.bTerminate = true;
 			HealthChecker.bTerminate = true;
@@ -226,14 +227,20 @@ public class MosipTestRunner {
 				} catch (Exception cleanupEx) {
 					LOGGER.error("Keycloak user removal failed", cleanupEx);
 				} finally {
-					KeycloakUserManager.closeKeycloakInstance();
+					try {
+						KeycloakUserManager.closeKeycloakInstance();
+					} catch (Exception closeEx) {
+						// Must not escape: it would skip System.exit below and can hang the JVM (#1736).
+						LOGGER.error("Keycloak instance close failed", closeEx);
+					}
 				}
 			}
 		}
 
 		// Used for generating the test case interdependency JSON file
 		// AdminTestUtil.generateTestCaseInterDependencies(getGlobalResourcePath() + "/config/testCaseInterDependency.json");
-		System.exit(0);
+		// Exit explicitly: HealthChecker/OTPListener threads otherwise keep the JVM alive (#1736).
+		System.exit(exitCode);
 
 	}
 
@@ -615,7 +622,10 @@ public class MosipTestRunner {
 	 * <p>
 	 * The suite folder is {@code <user.dir>/testNgXmlFiles} in the IDE, on Windows, or when present, and
 	 * {@code <parent of user.dir>/mosip/testNgXmlFiles} otherwise (container layout). Reports are
-	 * written to {@code testng-report}. A missing folder is logged and nothing runs.
+	 * written to {@code testng-report}.
+	 *
+	 * @throws IllegalStateException if no master suite XML is found, so {@link #main} exits 1 (#1736).
+	 *                               Test failures, skips, or 0 tests run still exit 0; see the report.
 	 */
 	public static void startTestRunner() {
 		File workingDir = new File(System.getProperty("user.dir"));
