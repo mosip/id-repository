@@ -614,7 +614,9 @@ public class IdRepoServiceImpl implements IdRepoService<IdRequestDTO, Uin> {
 				}
 				return uin;
 			} else {
-				mosipLogger.error(IdRepoSecurityManager.getUser(), ID_REPO_SERVICE_IMPL, RETRIEVE_IDENTITY,
+				// Expected during post-commit credential race (retried by InProcessIdentityClient);
+				// keep at DEBUG so retry attempts are not counted as SYS ERROR.
+				mosipLogger.debug(IdRepoSecurityManager.getUser(), ID_REPO_SERVICE_IMPL, RETRIEVE_IDENTITY,
 						NO_RECORD_FOUND.getErrorMessage());
 				throw new IdRepoAppException(NO_RECORD_FOUND);
 			}

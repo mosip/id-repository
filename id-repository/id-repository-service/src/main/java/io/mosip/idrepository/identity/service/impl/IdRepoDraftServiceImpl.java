@@ -90,6 +90,7 @@ import io.mosip.idrepository.core.constant.IdRepoErrorConstants;
 import io.mosip.idrepository.identity.validator.IdRequestValidator;
 import io.mosip.idrepository.manager.CredentialStatusManager;
 import io.mosip.idrepository.pipeline.PendingCredentialSync;
+import io.mosip.idrepository.pipeline.PendingVidNotify;
 import io.mosip.kernel.core.logger.spi.Logger;
 import io.mosip.kernel.core.util.CryptoUtil;
 import io.mosip.kernel.core.util.StringUtils;
@@ -380,9 +381,11 @@ public class IdRepoDraftServiceImpl extends IdRepoServiceImpl
 			});
 		} catch (IdRepoAppUncheckedException e) {
 			PendingCredentialSync.clear();
+			PendingVidNotify.clear();
 			throw new IdRepoAppException(e.getErrorCode(), e.getErrorText(), e);
 		} catch (RuntimeException e) {
 			PendingCredentialSync.clear();
+			PendingVidNotify.clear();
 			throw e;
 		} finally {
 			credentialStatusManager.runPendingAfterIdentityCommit();
@@ -1276,16 +1279,19 @@ public class IdRepoDraftServiceImpl extends IdRepoServiceImpl
 
 		} catch (DataAccessException | TransactionException | JDBCConnectionException e) {
 			PendingCredentialSync.clear();
+			PendingVidNotify.clear();
 			idrepoDraftLogger.error(IdRepoSecurityManager.getUser(), ID_REPO_DRAFT_SERVICE_IMPL,
 					PUBLISH_DRAFT, e.getMessage());
 			throw new IdRepoAppException(DATABASE_ACCESS_ERROR, e);
 		} catch (IdRepoAppUncheckedException e) {
 			PendingCredentialSync.clear();
+			PendingVidNotify.clear();
 			idrepoDraftLogger.error(IdRepoSecurityManager.getUser(), ID_REPO_DRAFT_SERVICE_IMPL,
 					PUBLISH_DRAFT, e.getMessage());
 			throw new IdRepoAppException(e.getErrorCode(), e.getErrorText(), e);
 		} catch (IdRepoAppException | RuntimeException e) {
 			PendingCredentialSync.clear();
+			PendingVidNotify.clear();
 			throw e;
 		} finally {
 			credentialStatusManager.runPendingAfterIdentityCommit();

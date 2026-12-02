@@ -452,12 +452,18 @@ public class CredentialRequestServiceImpl implements CredentialRequestService {
 				LOGGER.info(IdRepoSecurityManager.getUser(), CREDENTIAL_SERVICE, CANCEL_CREDENTIAL,
 						"updated the status of  " + requestId);
 			} else {
-
-				throw new CredentialRequestGeneratorException();
+				// Partner/WebSub can ack before the credential_transaction row is visible, or after
+				// cleanup. Do not raise IDR-CRG-006 — that surfaces as HTTP ERROR noise without a
+				// useful retry path.
+				LOGGER.warn(IdRepoSecurityManager.getUser(), CREDENTIAL_SERVICE, UPDATE_STATUS_CREDENTIAL,
+						"No credential_transaction row for requestId=" + requestId + "; skipping status update");
+				return;
 			}
 			LOGGER.debug(IdRepoSecurityManager.getUser(), LoggerFileConstant.REQUEST_ID.toString(), requestId,
 					"ended updating  credential status");
-			audit(AuditModules.ID_REPO_CREDENTIAL_REQUEST_GENERATOR, AuditEvents.UPDATE_CREDENTIAL_REQUEST, requestId, IdType.ID,"update the request");
+			// Prefer AuditHelper (kernel REST auth) over CredReqRestUtil cookie token (I5).
+			auditHelper.audit(AuditModules.ID_REPO_CREDENTIAL_REQUEST_GENERATOR,
+					AuditEvents.UPDATE_CREDENTIAL_REQUEST, requestId, IdType.ID, "update the request");
 		} catch (DataAccessLayerException e) {
 			LOGGER.error(IdRepoSecurityManager.getUser(), CREDENTIAL_SERVICE, UPDATE_STATUS_CREDENTIAL,
 					ExceptionUtils.getStackTrace(e));
@@ -660,28 +666,16 @@ public class CredentialRequestServiceImpl implements CredentialRequestService {
 	}
 
 	/**
-	 * Posts an audit event to the kernel audit manager (used for WebSub status updates).
+	 * Posts an audit event via {@link AuditHelper} (self-token / kernel REST), not
+	 * {@link CredReqRestUtil}'s cookie client (I5 {@code cookie is empty}).
 	 *
 	 * @param module  audit module identifier
 	 * @param event   audit event type
-	 * @param id      subject identifier (keyed hash via {@link AuditHelper#hashAuditId(String)})
+	 * @param id      subject identifier (hashed inside {@link AuditHelper})
 	 * @param idType  subject ID type
 	 * @param desc    human-readable audit description
 	 */
 	public void audit(AuditModules module, AuditEvents event, String id, IdType idType, String desc) {
-		RequestWrapper<AuditRequestDTO> auditRequest = auditBuilder.buildRequest(module, event,
-				auditHelper.hashAuditId(id), idType, desc);
-		HttpEntity<RequestWrapper<AuditRequestDTO>> httpEntity = new HttpEntity<>(auditRequest);
-		try {
-			restUtil.postApi(ApiName.KERNELAUDITMANAGER, null, id, desc, MediaType.APPLICATION_JSON, httpEntity,
-					AuditResponseDTO.class);
-		} catch (IdRepoDataValidationException e) {
-			// Audit must never fail credential status updates (I5).
-			LOGGER.warn(IdRepoSecurityManager.getUser(), CREDENTIAL_SERVICE, "audit",
-					"Skipping audit after validation error: " + e.getMessage());
-		} catch (Exception e) {
-			LOGGER.warn(IdRepoSecurityManager.getUser(), CREDENTIAL_SERVICE, "audit",
-					"Skipping audit: " + e.getMessage());
-		}
+		auditHelper.audit(module, event, id, idType, desc);
 	}
 }

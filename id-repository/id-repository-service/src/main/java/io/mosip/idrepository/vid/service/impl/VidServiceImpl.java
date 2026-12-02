@@ -28,6 +28,8 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.Executor;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.stream.Collectors;
 
 import jakarta.annotation.Resource;
@@ -67,6 +69,8 @@ import io.mosip.idrepository.core.helper.RestHelper;
 import io.mosip.idrepository.core.logger.IdRepoLogger;
 import io.mosip.idrepository.manager.CredentialServiceManager;
 import io.mosip.idrepository.pipeline.InProcessIdentityClient;
+import io.mosip.idrepository.pipeline.PendingCredentialSync;
+import io.mosip.idrepository.pipeline.PendingVidNotify;
 import io.mosip.idrepository.core.security.IdRepoSecurityManager;
 import io.mosip.idrepository.core.spi.VidService;
 import io.mosip.idrepository.core.util.EnvUtil;
@@ -237,6 +241,14 @@ public class VidServiceImpl implements VidService<VidRequestDTO, ResponseWrapper
 
     @Autowired
     private InProcessIdentityClient inProcessIdentityClient;
+
+    /**
+     * Post-commit pool for VID credential notify (same pool as identity credential drain).
+     * Avoids {@code SimpleAsyncTaskExecutor} racing an uncommitted identity row (I3).
+     */
+    @Autowired(required = false)
+    @Qualifier("credentialAfterCommitExecutor")
+    private Executor credentialAfterCommitExecutor;
 
     /**
      * Function factory.
@@ -804,27 +816,48 @@ public class VidServiceImpl implements VidService<VidRequestDTO, ResponseWrapper
     }
 
     /**
-     * Schedules VID credential / IDA notification after the current VID transaction commits.
+     * Schedules VID credential / IDA notification after identity visibility is guaranteed.
      * <p>
-     * {@link CredentialServiceManager#notifyVIDCredential} is {@code @Async}. Invoking it inside
-     * {@code @Transactional} let the async retrieve race the uncommitted VID/UIN row (I3 →
-     * IDC-007 → CRS-003). {@code afterCommit} only submits the async task; heavy work still runs
-     * off the VID connection.
+     * During {@code draft/publish}, {@code activateDraftVid} commits on the VID TM while the
+     * identity TX is still open. VID {@code afterCommit} would race the uncommitted UIN (I3).
+     * When {@link PendingCredentialSync} is already queued on this thread, notify is deferred to
+     * {@link PendingVidNotify} and drained after the identity TX returns.
+     * </p>
+     * <p>
+     * Standalone VID APIs still use VID {@code afterCommit}, then run on
+     * {@code credentialAfterCommitExecutor} (not {@code @Async}/{@code SimpleAsyncTaskExecutor}).
      * </p>
      */
     private void notify(String uin, String status, List<VidInfoDTO> vids, boolean isUpdated) {
-        Runnable notifyTask = () -> credentialServiceManager.notifyVIDCredential(uin, status, vids, isUpdated,
+        Runnable notifyTask = () -> credentialServiceManager.notifyVIDCredentialSync(uin, status, vids, isUpdated,
                 uinHashSaltRepo::retrieveSaltById, this::credentialRequestResponseConsumer, this::idaEventConsumer);
+        if (PendingCredentialSync.hasPending()) {
+            PendingVidNotify.enqueue(notifyTask);
+            return;
+        }
         if (TransactionSynchronizationManager.isSynchronizationActive()) {
             TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
                 @Override
                 public void afterCommit() {
-                    notifyTask.run();
+                    submitVidNotify(notifyTask);
                 }
             });
         } else {
-            notifyTask.run();
+            submitVidNotify(notifyTask);
         }
+    }
+
+    private void submitVidNotify(Runnable notifyTask) {
+        if (credentialAfterCommitExecutor != null) {
+            try {
+                credentialAfterCommitExecutor.execute(notifyTask);
+                return;
+            } catch (RejectedExecutionException e) {
+                mosipLogger.warn(IdRepoSecurityManager.getUser(), ID_REPO_VID_SERVICE, "notify",
+                        "credentialAfterCommitExecutor rejected VID notify; running sync. " + e.getMessage());
+            }
+        }
+        notifyTask.run();
     }
 
     /**

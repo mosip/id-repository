@@ -27,6 +27,7 @@ import io.mosip.idrepository.core.dto.CredentialIssueResponse;
 import io.mosip.idrepository.core.entity.CredentialRequestStatus;
 import io.mosip.idrepository.pipeline.CredentialPipelineContext;
 import io.mosip.idrepository.pipeline.PendingCredentialSync;
+import io.mosip.idrepository.pipeline.PendingVidNotify;
 import io.mosip.idrepository.core.exception.IdRepoAppException;
 import io.mosip.idrepository.core.exception.IdRepoDataValidationException;
 import io.mosip.idrepository.core.helper.AuditHelper;
@@ -122,11 +123,25 @@ public class CredentialStatusManager {
 	@Transactional(propagation = Propagation.NOT_SUPPORTED)
 	public void runPendingAfterIdentityCommit() {
 		PendingCredentialSync.Task task = PendingCredentialSync.poll();
-		if (task == null) {
+		Runnable vidNotify = PendingVidNotify.poll();
+		if (task == null && vidNotify == null) {
 			return;
 		}
-		Runnable work = () -> processSynchronouslyAfterIssueCredential(task.getPlainUin(), task.getEncryptedUin(),
-				task.getUinStatus(), task.getExpiryTimestamp(), task.isUpdate(), task.getRequestId());
+		Runnable work = () -> {
+			if (task != null) {
+				processSynchronouslyAfterIssueCredential(task.getPlainUin(), task.getEncryptedUin(),
+						task.getUinStatus(), task.getExpiryTimestamp(), task.isUpdate(), task.getRequestId());
+			}
+			if (vidNotify != null) {
+				try {
+					vidNotify.run();
+				} catch (Exception e) {
+					mosipLogger.error(IdRepoSecurityManager.getUser(), this.getClass().getSimpleName(),
+							"runPendingAfterIdentityCommit",
+							"Deferred VID notify failed: " + ExceptionUtils.getStackTrace(e));
+				}
+			}
+		};
 		if (credentialAfterCommitExecutor != null) {
 			try {
 				credentialAfterCommitExecutor.execute(work);
