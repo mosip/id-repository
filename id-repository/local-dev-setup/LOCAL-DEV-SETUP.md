@@ -99,17 +99,26 @@ needed. The local stack supplies mock authentication through WireMock.
 
 ## Get the source
 
-1. Clone the `develop` branch, where MOSIP integrates ongoing work. See the
+1. MOSIP integrates ongoing work in `develop`. See the
    [MOSIP Branching Strategy](https://github.com/mosip/mosip/wiki/Branching-Strategy)
    for when to use a feature or release branch.
 
+   This guide requires the consolidated service layout. Clone
+   `IDREPO-1583-consolidate-idrepo-services` until that layout is merged into
+   `develop`. After the merge, use `develop` in the clone and switch commands below.
+
    ```bash
-   git clone --branch develop https://github.com/mosip/id-repository.git
+   git clone --branch IDREPO-1583-consolidate-idrepo-services https://github.com/mosip/id-repository.git
    cd id-repository
    ```
 
-   If you already cloned the repository, run `git switch develop` from the
-   repository root.
+   If you already cloned the repository, run these commands from the
+   repository root:
+
+   ```bash
+   git fetch origin
+   git switch IDREPO-1583-consolidate-idrepo-services
+   ```
 
 2. Enter the local setup directory. Unless a step says otherwise, run later
    commands from this directory.
@@ -717,6 +726,17 @@ startup.
 **Solution:** Start it with `./run-idrepo-local.sh run` (or
 `run-idrepo-local.bat run`) and check `.local/logs/`. Run
 `./run-local-stack.sh status` to confirm that the dependencies are healthy.
+
+### `no main manifest attribute` when starting the JAR
+
+This can happen when a build replaces the runnable JAR while ID Repository
+is still running, or when `java -jar` is pointed at a sources or Javadoc JAR.
+
+Stop the running instance from its terminal or IDE, then run
+`./run-idrepo-local.sh run` (macOS, Linux, or Git Bash) or
+`run-idrepo-local.bat run` (Windows Command Prompt). The launcher rebuilds
+and selects the runnable JAR. Once startup completes,
+`http://localhost:8090/actuator/health` should report `UP`.
 
 ### `Port 8090 was already in use`, or the run script says port 8090 is in use
 
