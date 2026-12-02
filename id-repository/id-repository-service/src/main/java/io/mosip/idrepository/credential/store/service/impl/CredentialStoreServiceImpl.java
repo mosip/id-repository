@@ -360,7 +360,9 @@ public class CredentialStoreServiceImpl implements CredentialStoreService {
 					credentialServiceRequestDto.getRequestId(), IdType.ID, e);
 			ErrorDTO error = new ErrorDTO();
 			error.setErrorCode(CredentialServiceErrorCodes.IPREPO_EXCEPTION.getErrorCode());
-			error.setMessage(CredentialServiceErrorCodes.IPREPO_EXCEPTION.getErrorMessage());
+			// Prefer exception text (includes nested cause) over the generic CRS-003 label alone.
+			error.setMessage(e.getErrorText() != null ? e.getErrorText()
+					: CredentialServiceErrorCodes.IPREPO_EXCEPTION.getErrorMessage());
 			errorList.add(error);
 			LOGGER.error(IdRepoSecurityManager.getUser(), LoggerFileConstant.REQUEST_ID.toString(),
 					credentialServiceRequestDto.getRequestId(),

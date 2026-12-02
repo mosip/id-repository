@@ -156,19 +156,18 @@ public class InProcessIdentityClient {
 			throws IdRepoAppException {
 		// @Value is unset under plain Mockito (@InjectMocks); treat < 1 as a single attempt.
 		int maxAttempts = Math.max(1, noRecordRetryAttempts);
-		IdRepoAppException lastNoRecord = null;
+		IdRepoAppException lastRetryable = null;
 		for (int attempt = 1; attempt <= maxAttempts; attempt++) {
 			try {
 				return call.get();
 			} catch (IdRepoAppException e) {
-				if (!IdRepoErrorConstants.NO_RECORD_FOUND.getErrorCode().equals(e.getErrorCode())
-						|| attempt == maxAttempts) {
+				if (!isRetryableIdentityMiss(e) || attempt == maxAttempts) {
 					throw e;
 				}
-				lastNoRecord = e;
+				lastRetryable = e;
 				mosipLogger.warn(IdRepoSecurityManager.getUser(), getClass().getSimpleName(),
 						"retrieveWithNoRecordRetry",
-						"NO_RECORD_FOUND attempt " + attempt + "/" + maxAttempts + " for idType="
+						e.getErrorCode() + " attempt " + attempt + "/" + maxAttempts + " for idType="
 								+ idTypeLabel + "; retrying after " + (noRecordRetrySleepMs * attempt) + "ms");
 				try {
 					Thread.sleep(noRecordRetrySleepMs * attempt);
@@ -178,8 +177,29 @@ public class InProcessIdentityClient {
 				}
 			}
 		}
-		throw lastNoRecord != null ? lastNoRecord
+		throw lastRetryable != null ? lastRetryable
 				: new IdRepoAppException(IdRepoErrorConstants.UNKNOWN_ERROR);
+	}
+
+	/**
+	 * {@code IDR-IDC-007} after VID/identity publish, and DB access blips that wrap a
+	 * rollback-only race while the row is still becoming visible.
+	 */
+	private static boolean isRetryableIdentityMiss(IdRepoAppException e) {
+		if (IdRepoErrorConstants.NO_RECORD_FOUND.getErrorCode().equals(e.getErrorCode())) {
+			return true;
+		}
+		if (!IdRepoErrorConstants.DATABASE_ACCESS_ERROR.getErrorCode().equals(e.getErrorCode())) {
+			return false;
+		}
+		Throwable cause = e.getCause();
+		while (cause != null) {
+			if (cause instanceof org.springframework.transaction.UnexpectedRollbackException) {
+				return true;
+			}
+			cause = cause.getCause();
+		}
+		return false;
 	}
 
 	private void putIfPresent(Map<String, String> target, String key, String value) {

@@ -193,6 +193,21 @@ public class InProcessIdentityClientTest {
 		assertTrue(!extractionFormats.containsKey(CredentialConstants.FACE));
 	}
 
+	@Test
+	public void retrieveIdentityRetriesNoRecordThenSucceeds() throws Exception {
+		ReflectionTestUtils.setField(client, "noRecordRetryAttempts", 3);
+		ReflectionTestUtils.setField(client, "noRecordRetrySleepMs", 1L);
+		CredentialServiceRequestDto request = baseRequest(UIN);
+		when(idRequestValidator.validateUin(UIN)).thenReturn(true);
+		IdResponseDTO expected = new IdResponseDTO();
+		when(idRepoProxyService.retrieveIdentity(any(), any(), any(), any()))
+				.thenThrow(new IdRepoAppException(io.mosip.idrepository.core.constant.IdRepoErrorConstants.NO_RECORD_FOUND))
+				.thenReturn(expected);
+
+		assertSame(expected, client.retrieveIdentity(request, null));
+		verify(idRepoProxyService, times(2)).retrieveIdentity(any(), any(), any(), any());
+	}
+
 	@Test(expected = IdRepoException.class)
 	public void retrieveIdentityWrapsIdRepoAppException() throws Exception {
 		CredentialServiceRequestDto request = baseRequest(UIN);

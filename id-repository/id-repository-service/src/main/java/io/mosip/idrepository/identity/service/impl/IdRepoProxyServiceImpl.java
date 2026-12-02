@@ -247,9 +247,10 @@ public class IdRepoProxyServiceImpl implements IdRepoService<IdRequestDTO, IdRes
 	/**
 	 * Retrieve identity.
 	 * <p>
-	 * Must run in a single idrepo transaction so lazy {@code Uin.biometrics} / {@code Uin.documents}
-	 * collections remain initialized while biometric and demographic files are loaded (in-process
-	 * credential issuance has no HTTP open-session-in-view).
+	 * DB load uses {@link IdRepoServiceImpl#retrieveIdentity}'s short transaction (lazy
+	 * {@code biometrics}/{@code documents} are initialized there). S3 and biometric extraction
+	 * run <em>outside</em> that TX so a multi-second object-store wait cannot mark the Hibernate
+	 * session rollback-only (cellbox I3: {@code UnexpectedRollbackException} → CRS-003).
 	 * </p>
 	 *
 	 * @param id                  individual identifier
@@ -259,7 +260,6 @@ public class IdRepoProxyServiceImpl implements IdRepoService<IdRequestDTO, IdRes
 	 * @return identity response DTO
 	 */
 	@Override
-	@Transactional(rollbackFor = { IdRepoAppException.class, IdRepoAppUncheckedException.class })
 	public IdResponseDTO retrieveIdentity(String id, IdType idType, String type, Map<String, String> extractionFormats)
 			throws IdRepoAppException {
 		long startNanos = System.nanoTime();

@@ -20,6 +20,14 @@ public class CredReqRestUtilTokenExtractTest {
 	}
 
 	@Test
+	public void extractTokenFromNestedAccessTokenAndJwt() {
+		assertEquals("nested-at",
+				CredReqRestUtil.extractTokenFromAuthResponseBody("{\"response\":{\"accessToken\":\"nested-at\"}}"));
+		assertEquals("jwt-token",
+				CredReqRestUtil.extractTokenFromAuthResponseBody("{\"jwt\":\"jwt-token\"}"));
+	}
+
+	@Test
 	public void extractTokenReturnsNullWhenAbsent() {
 		assertNull(CredReqRestUtil.extractTokenFromAuthResponseBody("{\"response\":{}}"));
 		assertNull(CredReqRestUtil.extractTokenFromAuthResponseBody(""));

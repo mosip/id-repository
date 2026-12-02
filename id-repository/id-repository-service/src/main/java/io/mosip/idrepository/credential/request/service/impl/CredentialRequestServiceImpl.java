@@ -458,13 +458,17 @@ public class CredentialRequestServiceImpl implements CredentialRequestService {
 			LOGGER.debug(IdRepoSecurityManager.getUser(), LoggerFileConstant.REQUEST_ID.toString(), requestId,
 					"ended updating  credential status");
 			audit(AuditModules.ID_REPO_CREDENTIAL_REQUEST_GENERATOR, AuditEvents.UPDATE_CREDENTIAL_REQUEST, requestId, IdType.ID,"update the request");
-		}catch (DataAccessLayerException e) {
+		} catch (DataAccessLayerException e) {
 			LOGGER.error(IdRepoSecurityManager.getUser(), CREDENTIAL_SERVICE, UPDATE_STATUS_CREDENTIAL,
 					ExceptionUtils.getStackTrace(e));
-			auditHelper.auditError(AuditModules.ID_REPO_CREDENTIAL_REQUEST_GENERATOR, AuditEvents.UPDATE_CREDENTIAL_REQUEST, requestId, IdType.ID,e);
-
+			try {
+				auditHelper.auditError(AuditModules.ID_REPO_CREDENTIAL_REQUEST_GENERATOR,
+						AuditEvents.UPDATE_CREDENTIAL_REQUEST, requestId, IdType.ID, e);
+			} catch (Exception auditEx) {
+				LOGGER.warn(IdRepoSecurityManager.getUser(), CREDENTIAL_SERVICE, "audit",
+						"Skipping auditError after status update failure: " + auditEx.getMessage());
+			}
 			throw new CredentialRequestGeneratorException();
-
 		}
 
 	}
@@ -672,11 +676,12 @@ public class CredentialRequestServiceImpl implements CredentialRequestService {
 			restUtil.postApi(ApiName.KERNELAUDITMANAGER, null, id, desc, MediaType.APPLICATION_JSON, httpEntity,
 					AuditResponseDTO.class);
 		} catch (IdRepoDataValidationException e) {
-			LOGGER.error(IdRepoSecurityManager.getUser(), CREDENTIAL_SERVICE, "audit",
-					"Exception : " + ExceptionUtils.getStackTrace(e));
+			// Audit must never fail credential status updates (I5).
+			LOGGER.warn(IdRepoSecurityManager.getUser(), CREDENTIAL_SERVICE, "audit",
+					"Skipping audit after validation error: " + e.getMessage());
 		} catch (Exception e) {
-			LOGGER.error(IdRepoSecurityManager.getUser(), CREDENTIAL_SERVICE, "audit",
-					"Exception : " + ExceptionUtils.getStackTrace(e));
+			LOGGER.warn(IdRepoSecurityManager.getUser(), CREDENTIAL_SERVICE, "audit",
+					"Skipping audit: " + e.getMessage());
 		}
 	}
 }

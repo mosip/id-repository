@@ -602,7 +602,17 @@ public class IdRepoServiceImpl implements IdRepoService<IdRequestDTO, Uin> {
 		try {
 			Optional<Uin> uinObjOptional = uinRepo.findByUinHash(uinHash);
 			if (uinObjOptional.isPresent()) {
-				return uinObjOptional.get();
+				Uin uin = uinObjOptional.get();
+				// Force-init lazy collections inside this short TX so the proxy can load
+				// S3 / bio extract outside any open Hibernate transaction (avoids I3 CRS-003
+				// UnexpectedRollbackException when retrieve spanned multi-second I/O).
+				if (uin.getBiometrics() != null) {
+					uin.getBiometrics().size();
+				}
+				if (uin.getDocuments() != null) {
+					uin.getDocuments().size();
+				}
+				return uin;
 			} else {
 				mosipLogger.error(IdRepoSecurityManager.getUser(), ID_REPO_SERVICE_IMPL, RETRIEVE_IDENTITY,
 						NO_RECORD_FOUND.getErrorMessage());

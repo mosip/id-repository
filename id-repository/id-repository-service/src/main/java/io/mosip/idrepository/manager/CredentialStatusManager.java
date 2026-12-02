@@ -7,9 +7,11 @@ import static io.mosip.idrepository.core.constant.IdRepoConstants.UIN_REFID;
 
 import java.time.LocalDateTime;
 import java.util.*;
+import java.util.concurrent.Executor;
 
 import io.mosip.idrepository.core.constant.CredentialTriggerAction;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.transaction.annotation.Propagation;
@@ -98,10 +100,19 @@ public class CredentialStatusManager {
 
 	@Autowired
 	private AuditHelper auditHelper;
+
+	/**
+	 * Security-propagating pool used so publish/update responses are not blocked on credential
+	 * issuance (I2). Falls back to sync drain when the bean is absent (unit tests).
+	 */
+	@Autowired(required = false)
+	@Qualifier("withSecurityContext")
+	private Executor credentialAfterCommitExecutor;
 	
 	/**
 	 * Drain {@link PendingCredentialSync} after the identity transaction has returned its connection
-	 * to the pool. Safe to call from proxy / draft entry points in {@code finally}.
+	 * to the pool. Polls on the caller thread (ThreadLocal), then runs issuance asynchronously so
+	 * {@code draft/publish} / identity update can return without waiting on credential work (I2).
 	 */
 	@Transactional(propagation = Propagation.NOT_SUPPORTED)
 	public void runPendingAfterIdentityCommit() {
@@ -109,12 +120,17 @@ public class CredentialStatusManager {
 		if (task == null) {
 			return;
 		}
-		processSynchronouslyAfterIssueCredential(task.getPlainUin(), task.getEncryptedUin(), task.getUinStatus(),
-				task.getExpiryTimestamp(), task.isUpdate(), task.getRequestId());
+		Runnable work = () -> processSynchronouslyAfterIssueCredential(task.getPlainUin(), task.getEncryptedUin(),
+				task.getUinStatus(), task.getExpiryTimestamp(), task.isUpdate(), task.getRequestId());
+		if (credentialAfterCommitExecutor != null) {
+			credentialAfterCommitExecutor.execute(work);
+		} else {
+			work.run();
+		}
 	}
 
 	/**
-	 * Runs the credential pipeline synchronously after {@code issueCredential} commits on the identity DB.
+	 * Runs the credential pipeline after {@code issueCredential} commits on the identity DB.
 	 * <p>
 	 * Notifies partners / credreq and issues credentials in-process (no scheduled polling).
 	 * Must not be invoked from {@code TransactionSynchronization.afterCommit} — that still holds the
