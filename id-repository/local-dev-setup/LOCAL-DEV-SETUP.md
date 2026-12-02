@@ -103,10 +103,6 @@ needed. The local stack supplies mock authentication through WireMock.
    [MOSIP Branching Strategy](https://github.com/mosip/mosip/wiki/Branching-Strategy)
    for when to use a feature or release branch.
 
-   This guide requires the consolidated service layout. Clone
-   `IDREPO-1583-consolidate-idrepo-services` until that layout is merged into
-   `develop`. After the merge, use `develop` in the clone and switch commands below.
-
    ```bash
    git clone --branch IDREPO-1583-consolidate-idrepo-services https://github.com/mosip/id-repository.git
    cd id-repository
