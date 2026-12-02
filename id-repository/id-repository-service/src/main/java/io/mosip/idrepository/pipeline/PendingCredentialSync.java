@@ -37,6 +37,16 @@ public final class PendingCredentialSync {
 		return task;
 	}
 
+	/**
+	 * Puts a previously {@link #poll()}-ed task back on this thread when async submit fails
+	 * (e.g. {@code RejectedExecutionException}) so issuance is not lost after identity commit.
+	 */
+	public static void restore(Task task) {
+		if (task != null) {
+			PENDING.set(task);
+		}
+	}
+
 	/** Drop without running (e.g. identity TX rolled back). */
 	public static void clear() {
 		PENDING.remove();

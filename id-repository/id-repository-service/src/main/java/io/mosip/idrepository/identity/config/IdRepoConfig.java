@@ -96,6 +96,18 @@ public class IdRepoConfig extends IdRepoDataSourceConfig
     /** Queue capacity. */
     private int queueCapacity;
 
+	@Value("${" + IdRepoConstants.CREDENTIAL_AFTER_COMMIT_CORE_POOL_SIZE + ":25}")
+	private int credentialAfterCommitCorePoolSize;
+
+	@Value("${" + IdRepoConstants.CREDENTIAL_AFTER_COMMIT_MAX_POOL_SIZE + ":50}")
+	private int credentialAfterCommitMaxPoolSize;
+
+	@Value("${" + IdRepoConstants.CREDENTIAL_AFTER_COMMIT_QUEUE_CAPACITY + ":500}")
+	private int credentialAfterCommitQueueCapacity;
+
+	/** Backing pool for {@link #credentialAfterCommitExecutor()}; retained for queue monitoring. */
+	private ThreadPoolTaskExecutor credentialAfterCommitPool;
+
 	/**
 	 * @return db
 	 */
@@ -332,6 +344,10 @@ public class IdRepoConfig extends IdRepoDataSourceConfig
 			logThreadQueueDetails(webSubHelperExecutor, webSubHelperExecutor.getThreadPoolExecutor().getQueue().size(), monitoringLog);
 			logThreadQueueDetails(credentialStatusManagerJobExecutor, credentialStatusManagerJobExecutor.getThreadPoolExecutor().getQueue().size(), monitoringLog);
 			logThreadQueueDetails(anonymousProfileExecutor, anonymousProfileExecutor.getThreadPoolExecutor().getQueue().size(), monitoringLog);
+			if (credentialAfterCommitPool != null) {
+				logThreadQueueDetails(credentialAfterCommitPool,
+						credentialAfterCommitPool.getThreadPoolExecutor().getQueue().size(), monitoringLog);
+			}
 		}
 	}
 
@@ -345,7 +361,8 @@ public class IdRepoConfig extends IdRepoDataSourceConfig
 
 	/*
 	 * This bean is returned because for async task the security context needs to be
-	 * passed.
+	 * passed. Used by biometric extraction ({@code @Async}) and other identity work —
+	 * not by post-commit credential orchestration (see {@link #credentialAfterCommitExecutor()}).
 	 *
 	 */
 	@Bean("withSecurityContext")
@@ -357,6 +374,18 @@ public class IdRepoConfig extends IdRepoDataSourceConfig
 		return new DelegatingSecurityContextAsyncTaskExecutor(threadPoolTaskExecutor());
 	}
 
+	/**
+	 * Dedicated pool for post-identity-commit credential orchestration.
+	 * <p>
+	 * Kept separate from {@code withSecurityContext} so issuance workers that wait on
+	 * biometric-extraction futures cannot saturate the same pool and deadlock those tasks.
+	 * </p>
+	 */
+	@Bean("credentialAfterCommitExecutor")
+	public DelegatingSecurityContextAsyncTaskExecutor credentialAfterCommitExecutor() {
+		return new DelegatingSecurityContextAsyncTaskExecutor(credentialAfterCommitThreadPool());
+	}
+
 	private ThreadPoolTaskExecutor threadPoolTaskExecutor() {
 		ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
 		executor.setCorePoolSize(corePoolSize);
@@ -366,5 +395,21 @@ public class IdRepoConfig extends IdRepoDataSourceConfig
 		configureThreadPoolExecutor(executor);
 		executor.initialize();
 		return executor;
+	}
+
+	private ThreadPoolTaskExecutor credentialAfterCommitThreadPool() {
+		if (credentialAfterCommitPool != null) {
+			return credentialAfterCommitPool;
+		}
+		ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
+		executor.setCorePoolSize(credentialAfterCommitCorePoolSize);
+		executor.setMaxPoolSize(credentialAfterCommitMaxPoolSize);
+		executor.setQueueCapacity(credentialAfterCommitQueueCapacity);
+		executor.setThreadNamePrefix("idrepo-cred-after-commit-");
+		executor.setWaitForTasksToCompleteOnShutdown(true);
+		configureThreadPoolExecutor(executor);
+		executor.initialize();
+		credentialAfterCommitPool = executor;
+		return credentialAfterCommitPool;
 	}
 }

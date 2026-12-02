@@ -333,9 +333,10 @@ public class CredReqRestUtil {
 				}
 				LOGGER.debug("", "CredReqRestUtil", "getToken",
 						"Auth token endpoint returned no Set-Cookie/Authorization/JSON token; status="
-								+ response.getCode() + " bodySnippet="
-								+ (responseBody == null ? ""
-										: responseBody.substring(0, Math.min(240, responseBody.length()))));
+								+ response.getCode() + " bodyPresent="
+								+ (responseBody != null && !responseBody.isEmpty())
+								+ " bodyLength="
+								+ (responseBody == null ? 0 : responseBody.length()));
 				throw new IOException("cookie is empty. Could not generate new token.");
 			} catch (IOException e) {
 				throw e;
