@@ -91,25 +91,27 @@ public class BiometricExtractionServiceImpl implements BiometricExtractionServic
 		try {
 			try {
 				String extractionFileName = fileName.split("\\.")[0] + DOT + getModalityForFormat(extractionType) + DOT + extractionFormat;
-				try {
-					byte[] xmlBytes = objectStoreHelper.getBiometricObject(uinHash, extractionFileName);
-					mosipLogger.info(IdRepoSecurityManager.getUser(), this.getClass().getSimpleName(), EXTRACT_TEMPLATE,
-							"RETURNING EXISTING EXTRACTED BIOMETRICS FOR FORMAT: " + extractionType +" : "+ extractionFormat);
-					List<BIR> existingBirs = cbeffUtil.getBIRDataFromXML(xmlBytes);
-					return CompletableFuture.completedFuture(existingBirs);
-				} catch (IdRepoAppException e) {
-					if (!IdRepoErrorConstants.FILE_NOT_FOUND.getErrorCode().equals(e.getErrorCode())) {
-						mosipLogger.error(IdRepoSecurityManager.getUser(), this.getClass().getSimpleName(), EXTRACT_TEMPLATE,
-								e.getMessage());
-					}
-				} catch (ObjectStoreAdapterException e) {
-					// Expected cache miss is noisy at ERROR (COM-KZN-003); keep real failures visible.
-					if (isExpectedCacheMiss(e)) {
-						mosipLogger.debug(IdRepoSecurityManager.getUser(), this.getClass().getSimpleName(),
-								EXTRACT_TEMPLATE, e.getMessage());
-					} else {
-						mosipLogger.error(IdRepoSecurityManager.getUser(), this.getClass().getSimpleName(),
-								EXTRACT_TEMPLATE, e.getMessage());
+				// exists() first so S3Adapter never ERROR-logs expected NoSuchKey on template probe (I10).
+				if (objectStoreHelper.biometricObjectExists(uinHash, extractionFileName)) {
+					try {
+						byte[] xmlBytes = objectStoreHelper.getBiometricObject(uinHash, extractionFileName);
+						mosipLogger.info(IdRepoSecurityManager.getUser(), this.getClass().getSimpleName(), EXTRACT_TEMPLATE,
+								"RETURNING EXISTING EXTRACTED BIOMETRICS FOR FORMAT: " + extractionType +" : "+ extractionFormat);
+						List<BIR> existingBirs = cbeffUtil.getBIRDataFromXML(xmlBytes);
+						return CompletableFuture.completedFuture(existingBirs);
+					} catch (IdRepoAppException e) {
+						if (!IdRepoErrorConstants.FILE_NOT_FOUND.getErrorCode().equals(e.getErrorCode())) {
+							mosipLogger.error(IdRepoSecurityManager.getUser(), this.getClass().getSimpleName(), EXTRACT_TEMPLATE,
+									e.getMessage());
+						}
+					} catch (ObjectStoreAdapterException e) {
+						if (isExpectedCacheMiss(e)) {
+							mosipLogger.debug(IdRepoSecurityManager.getUser(), this.getClass().getSimpleName(),
+									EXTRACT_TEMPLATE, e.getMessage());
+						} else {
+							mosipLogger.error(IdRepoSecurityManager.getUser(), this.getClass().getSimpleName(),
+									EXTRACT_TEMPLATE, e.getMessage());
+						}
 					}
 				}
 
@@ -166,23 +168,26 @@ public class BiometricExtractionServiceImpl implements BiometricExtractionServic
 		long startNanos = System.nanoTime();
 		try {
 			String extractionFileName = fileName.split("\\.")[0] + DOT + getModalityForFormat(extractionType) + DOT + extractionFormat;
-			try {
-				byte[] xmlBytes = objectStoreHelper.getDraftBiometricObject(ridHash, extractionFileName);
-				mosipLogger.info(IdRepoSecurityManager.getUser(), this.getClass().getSimpleName(), EXTRACT_TEMPLATE,
-						"RETURNING EXISTING DRAFT EXTRACTED BIOMETRICS FOR FORMAT: " + extractionType + " : " + extractionFormat);
-				return CompletableFuture.completedFuture(cbeffUtil.getBIRDataFromXML(xmlBytes));
-			} catch (IdRepoAppException e) {
-				if (!IdRepoErrorConstants.FILE_NOT_FOUND.getErrorCode().equals(e.getErrorCode())) {
-					mosipLogger.error(IdRepoSecurityManager.getUser(), this.getClass().getSimpleName(), EXTRACT_TEMPLATE,
-							e.getMessage());
-				}
-			} catch (ObjectStoreAdapterException e) {
-				if (isExpectedCacheMiss(e)) {
-					mosipLogger.debug(IdRepoSecurityManager.getUser(), this.getClass().getSimpleName(), EXTRACT_TEMPLATE,
-							e.getMessage());
-				} else {
-					mosipLogger.error(IdRepoSecurityManager.getUser(), this.getClass().getSimpleName(), EXTRACT_TEMPLATE,
-							e.getMessage());
+			// exists() first so S3Adapter never ERROR-logs expected NoSuchKey on draft template probe (I10).
+			if (objectStoreHelper.draftBiometricObjectExists(ridHash, extractionFileName)) {
+				try {
+					byte[] xmlBytes = objectStoreHelper.getDraftBiometricObject(ridHash, extractionFileName);
+					mosipLogger.info(IdRepoSecurityManager.getUser(), this.getClass().getSimpleName(), EXTRACT_TEMPLATE,
+							"RETURNING EXISTING DRAFT EXTRACTED BIOMETRICS FOR FORMAT: " + extractionType + " : " + extractionFormat);
+					return CompletableFuture.completedFuture(cbeffUtil.getBIRDataFromXML(xmlBytes));
+				} catch (IdRepoAppException e) {
+					if (!IdRepoErrorConstants.FILE_NOT_FOUND.getErrorCode().equals(e.getErrorCode())) {
+						mosipLogger.error(IdRepoSecurityManager.getUser(), this.getClass().getSimpleName(), EXTRACT_TEMPLATE,
+								e.getMessage());
+					}
+				} catch (ObjectStoreAdapterException e) {
+					if (isExpectedCacheMiss(e)) {
+						mosipLogger.debug(IdRepoSecurityManager.getUser(), this.getClass().getSimpleName(), EXTRACT_TEMPLATE,
+								e.getMessage());
+					} else {
+						mosipLogger.error(IdRepoSecurityManager.getUser(), this.getClass().getSimpleName(), EXTRACT_TEMPLATE,
+								e.getMessage());
+					}
 				}
 			}
 

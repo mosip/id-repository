@@ -48,12 +48,35 @@ public class IdRepoException extends BaseCheckedException {
 
 	/**
 	 * Creates an exception with the default error code and message, wrapping the root cause.
+	 * <p>
+	 * Appends the cause message when present so {@code credential_transaction.status_comment}
+	 * is not stuck on the generic {@code ID repo response is null} text alone.
+	 * </p>
 	 *
 	 * @param e underlying parsing or service error
 	 */
 	public IdRepoException(Throwable e) {
 		super(CredentialServiceErrorCodes.IPREPO_EXCEPTION.getErrorCode(),
-				CredentialServiceErrorCodes.IPREPO_EXCEPTION.getErrorMessage(), e);
+				detailMessage(e), e);
+	}
+
+	private static String detailMessage(Throwable e) {
+		String base = CredentialServiceErrorCodes.IPREPO_EXCEPTION.getErrorMessage();
+		if (e == null) {
+			return base;
+		}
+		Throwable root = e;
+		while (root.getCause() != null && root.getCause() != root) {
+			root = root.getCause();
+		}
+		String detail = root.getMessage();
+		if (detail == null || detail.isBlank() || base.equals(detail)) {
+			detail = e.getClass().getSimpleName();
+			if (e.getMessage() != null && !e.getMessage().isBlank()) {
+				detail = e.getMessage();
+			}
+		}
+		return base + "; " + detail;
 	}
 
 	/**

@@ -7,7 +7,9 @@ import io.mosip.idrepository.credential.request.constant.ApiName;
 import io.mosip.idrepository.core.dto.Metadata;
 import io.mosip.idrepository.core.dto.SecretKeyRequest;
 import io.mosip.idrepository.core.dto.TokenRequestDTO;
+import io.mosip.idrepository.core.logger.IdRepoLogger;
 import io.mosip.idrepository.core.util.EnvUtil;
+import io.mosip.kernel.core.logger.spi.Logger;
 import io.mosip.kernel.core.util.StringUtils;
 import io.mosip.kernel.core.util.TokenHandlerUtil;
 import org.apache.hc.core5.http.Header;
@@ -56,6 +58,8 @@ import java.util.Objects;
  */
 @Component("credReqRestUtil")
 public class CredReqRestUtil {
+
+	private static final Logger LOGGER = IdRepoLogger.getLogger(CredReqRestUtil.class);
 
 	/** Prefix for cached bearer token cookie header value. */
 	private static final String AUTHORIZATION = "Authorization=";
@@ -308,12 +312,30 @@ public class CredReqRestUtil {
 					System.setProperty("token", bearer);
 					return cookieValue.startsWith(AUTHORIZATION) ? cookieValue : AUTHORIZATION + bearer;
 				}
+				Header authHeader = response.getFirstHeader("Authorization");
+				if (authHeader != null && StringUtils.isNotEmpty(authHeader.getValue())) {
+					String headerVal = authHeader.getValue().trim();
+					String bearer = headerVal.regionMatches(true, 0, "Bearer ", 0, 7)
+							? headerVal.substring(7).trim()
+							: (headerVal.startsWith(AUTHORIZATION)
+									? headerVal.substring(AUTHORIZATION.length())
+									: headerVal);
+					if (StringUtils.isNotEmpty(bearer)) {
+						System.setProperty("token", bearer);
+						return AUTHORIZATION + bearer;
+					}
+				}
 				// Auth manager / Keycloak may return the bearer in JSON when Set-Cookie is absent.
 				String bodyToken = extractTokenFromAuthResponseBody(responseBody);
 				if (StringUtils.isNotEmpty(bodyToken)) {
 					System.setProperty("token", bodyToken);
 					return AUTHORIZATION + bodyToken;
 				}
+				LOGGER.debug("", "CredReqRestUtil", "getToken",
+						"Auth token endpoint returned no Set-Cookie/Authorization/JSON token; status="
+								+ response.getCode() + " bodySnippet="
+								+ (responseBody == null ? ""
+										: responseBody.substring(0, Math.min(240, responseBody.length()))));
 				throw new IOException("cookie is empty. Could not generate new token.");
 			} catch (IOException e) {
 				throw e;
@@ -341,27 +363,31 @@ public class CredReqRestUtil {
 			if (root == null) {
 				return null;
 			}
-			Object direct = root.get("token");
-			if (direct instanceof String s && StringUtils.isNotEmpty(s)) {
-				return s;
+			String fromRoot = firstNonBlankString(root, "token", "access_token", "accessToken", "jwt");
+			if (fromRoot != null) {
+				return fromRoot;
 			}
 			Object response = root.get("response");
 			if (response instanceof Map<?, ?> respMap) {
-				Object nested = respMap.get("token");
-				if (nested instanceof String s && StringUtils.isNotEmpty(s)) {
-					return s;
+				for (String key : List.of("token", "access_token", "accessToken", "jwt")) {
+					Object value = respMap.get(key);
+					if (value instanceof String s && StringUtils.isNotEmpty(s)) {
+						return s;
+					}
 				}
-				Object access = respMap.get("accessToken");
-				if (access instanceof String s && StringUtils.isNotEmpty(s)) {
-					return s;
-				}
-			}
-			Object accessToken = root.get("access_token");
-			if (accessToken instanceof String s && StringUtils.isNotEmpty(s)) {
-				return s;
 			}
 		} catch (RuntimeException ignored) {
 			// leave null — caller throws the original cookie-empty error
+		}
+		return null;
+	}
+
+	private static String firstNonBlankString(Map<String, Object> map, String... keys) {
+		for (String key : keys) {
+			Object value = map.get(key);
+			if (value instanceof String s && StringUtils.isNotEmpty(s)) {
+				return s;
+			}
 		}
 		return null;
 	}

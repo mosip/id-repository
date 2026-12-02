@@ -45,6 +45,8 @@ import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.TransactionException;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import io.mosip.idrepository.core.builder.RestRequestBuilder;
 import io.mosip.idrepository.core.constant.RestServicesConstants;
@@ -319,11 +321,13 @@ public class VidServiceImpl implements VidService<VidRequestDTO, ResponseWrapper
             // Get the salted ID Hash before modifiying the vid entity, otherwise result in
             // onFlushDirty call in the interceptor resulting in inconsistently encrypted
             // UIN value in VID entity
-            if (!vidStatus.contentEquals(DRAFT_STATUS))
-                notify(uin, vidStatus,
-                        Collections.singletonList(createVidInfo(vidEntity, getIdHashAndAttributesForIDAEvent(vidEntity.getVid()))),
-                        false);
-            return vidRepo.save(vidEntity);
+            Map<String, String> idHashAndAttributes = getIdHashAndAttributesForIDAEvent(vidEntity.getVid());
+            Vid saved = vidRepo.save(vidEntity);
+            // Notify after save and only after this VID TX commits (I3 read-after-write).
+            if (!vidStatus.contentEquals(DRAFT_STATUS)) {
+                notify(uin, vidStatus, Collections.singletonList(createVidInfo(saved, idHashAndAttributes)), false);
+            }
+            return saved;
         } else if (vidDetails.size() == policy.getAllowedInstances() && Boolean.TRUE.equals(policy.getAutoRestoreAllowed())) {
             Vid vidObject = vidDetails.get(0);
             Map<String, String> idHashAndAttributes = getIdHashAndAttributesForIDAEvent(vidObject.getVid());
@@ -799,8 +803,28 @@ public class VidServiceImpl implements VidService<VidRequestDTO, ResponseWrapper
         return responseDto;
     }
 
+    /**
+     * Schedules VID credential / IDA notification after the current VID transaction commits.
+     * <p>
+     * {@link CredentialServiceManager#notifyVIDCredential} is {@code @Async}. Invoking it inside
+     * {@code @Transactional} let the async retrieve race the uncommitted VID/UIN row (I3 →
+     * IDC-007 → CRS-003). {@code afterCommit} only submits the async task; heavy work still runs
+     * off the VID connection.
+     * </p>
+     */
     private void notify(String uin, String status, List<VidInfoDTO> vids, boolean isUpdated) {
-        credentialServiceManager.notifyVIDCredential(uin, status, vids, isUpdated, uinHashSaltRepo::retrieveSaltById, this::credentialRequestResponseConsumer, this::idaEventConsumer);
+        Runnable notifyTask = () -> credentialServiceManager.notifyVIDCredential(uin, status, vids, isUpdated,
+                uinHashSaltRepo::retrieveSaltById, this::credentialRequestResponseConsumer, this::idaEventConsumer);
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    notifyTask.run();
+                }
+            });
+        } else {
+            notifyTask.run();
+        }
     }
 
     /**
