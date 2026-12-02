@@ -5,6 +5,7 @@ import java.util.Calendar;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 import org.json.JSONArray;
@@ -91,6 +92,32 @@ public class IdRepoArrayHandle {
 
 	// ===== Public Entry Points =====
 
+	public static Map<String, String> lookupHandles(String inputJson, String testCaseName) {
+		boolean generic = testCaseName.contains("_GenericArrayHandleSelective")
+				|| testCaseName.contains("_GenericArrayHandleDefault");
+		boolean email = testCaseName.contains("_WithMultipleEmail_And_OneEmail_As_Handle")
+				|| testCaseName.contains("_WithMultipleEmailWithoutHandle");
+		if (!generic && !email) {
+			return Map.of();
+		}
+		JSONObject identity = new JSONObject(inputJson).getJSONObject("request").getJSONObject("identity");
+		String arrayField = generic ? IdRepoUtil.resolveHandleOfType("array") : IdRepoUtil.resolveEmailFieldName();
+		Map<String, String> handles = new java.util.LinkedHashMap<>();
+		JSONArray values = identity.getJSONArray(arrayField);
+		for (int index = 0; index < values.length(); index++) {
+			handles.put("HANDLE" + (index + 1), lookupHandle(arrayField, values.getJSONObject(index).getString("value")));
+		}
+		String stringField = generic ? IdRepoUtil.resolveHandleOfType("string") : null;
+		if (stringField != null) {
+			handles.put("STRINGHANDLE", lookupHandle(stringField, identity.getString(stringField)));
+		}
+		return handles;
+	}
+
+	private static String lookupHandle(String field, String value) {
+		return value.trim().toLowerCase(Locale.ROOT) + "@" + field;
+	}
+
 	/**
 	 * Applies the AddIdentity handle scenario named in {@code testCaseName} to a rendered request.
 	 * <p>
@@ -111,8 +138,33 @@ public class IdRepoArrayHandle {
 		JSONObject jsonObj = new JSONObject(inputJson);
 		JSONObject request = jsonObj.getJSONObject("request");
 		JSONObject identity = request.getJSONObject("identity");
+		if (testCaseName.contains("_GenericArrayHandleSelective")
+				|| testCaseName.contains("_GenericArrayHandleDefault")) {
+			String arrayField = IdRepoUtil.resolveHandleOfType("array");
+			String stringField = IdRepoUtil.resolveHandleOfType("string");
+			JSONObject first = new JSONObject().put("value", IdRepoUtil.schemaHandleValue(arrayField));
+			if (testCaseName.contains("_GenericArrayHandleSelective")) {
+				first.put("tags", new JSONArray().put("handle"));
+			}
+			JSONObject second = new JSONObject().put("value", IdRepoUtil.schemaHandleValue(arrayField));
+			identity.put(arrayField, new JSONArray().put(first).put(second));
+			JSONArray selected = new JSONArray().put(arrayField);
+			if (stringField != null) {
+				identity.put(stringField, IdRepoUtil.schemaHandleValue(stringField));
+				selected.put(stringField);
+			}
+			identity.put("selectedHandles", selected);
+			return jsonObj.toString();
+		}
 		uniquifyArrayHandleValues(identity);
 		String emailResult = IdRepoUtil.resolveEmailFieldName();
+
+		if ((testCaseName.contains("_WithMultipleEmail_And_OneEmail_As_Handle")
+				|| testCaseName.contains("_WithMultipleEmailWithoutHandle"))
+				&& !identity.getJSONArray("selectedHandles").toList().contains(emailResult)) {
+			throw new org.testng.SkipException("Email array handle is not selected — "
+					+ io.mosip.testrig.apirig.utils.GlobalConstants.FEATURE_NOT_SUPPORTED_MESSAGE);
+		}
 
 		// Handle cases that modify selectedHandles globally — resolved before per-handle loop.
 		// More-specific patterns checked before substrings they contain.

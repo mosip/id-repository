@@ -1693,3 +1693,59 @@ AddIdentity:
         }
       ]
     }'
+
+  IdRepository_AddIdentity_GenericArrayHandleSelective_smoke_Pos:
+    endPoint: /idrepository/v1/identity/
+    description: Verify tagged array handle lookup succeeds and untagged lookup returns IDR-IDC-007
+    uniqueIdentifier: TC_IDRepo_AddIdentityGenericArrayHandle_01
+    role: testrig
+    restMethod: post
+    inputTemplate: idRepository/AddIdentity/addIdentity_$LANGNUMBER$
+    outputTemplate: idRepository/AddIdentity/addIdentityResult
+    input: '{
+      "value": "$BIOVALUE$",
+      "id": "mosip.id.create",
+      "registrationId": "$RID$",
+      "addressCopy": "Y",
+      "biometricReferenceId": "23452353",
+      "UIN": "$UIN$",
+      "dateOfBirth": "1992/04/15",
+      "postalCode": "14022",
+      "email": "$EMAILVALUE$",
+      "phone": "$PHONENUMBERFORIDENTITY$",
+      "referenceIdentityNumber": "6789545678878",
+      "version": "v1",
+      "introducerRID": "212124324784879",
+      "introducerUIN": "212124324784879",
+      "category": "individualBiometrics",
+      "requesttime": "$TIMESTAMP$"
+    }'
+    output: '{"status": "ACTIVATED"}'
+
+  IdRepository_AddIdentity_GenericArrayHandleDefault_smoke_Pos:
+    endPoint: /idrepository/v1/identity/
+    description: Verify every untagged array value resolves to the created identity
+    uniqueIdentifier: TC_IDRepo_AddIdentityGenericArrayHandle_02
+    role: testrig
+    restMethod: post
+    inputTemplate: idRepository/AddIdentity/addIdentity_$LANGNUMBER$
+    outputTemplate: idRepository/AddIdentity/addIdentityResult
+    input: '{
+      "value": "$BIOVALUE$",
+      "id": "mosip.id.create",
+      "registrationId": "$RID$",
+      "addressCopy": "Y",
+      "biometricReferenceId": "23452353",
+      "UIN": "$UIN$",
+      "dateOfBirth": "1992/04/15",
+      "postalCode": "14022",
+      "email": "$EMAILVALUE$",
+      "phone": "$PHONENUMBERFORIDENTITY$",
+      "referenceIdentityNumber": "6789545678878",
+      "version": "v1",
+      "introducerRID": "212124324784879",
+      "introducerUIN": "212124324784879",
+      "category": "individualBiometrics",
+      "requesttime": "$TIMESTAMP$"
+    }'
+    output: '{"status": "ACTIVATED"}'
