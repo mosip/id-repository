@@ -8,6 +8,7 @@ import static io.mosip.idrepository.core.constant.IdRepoConstants.UIN_REFID;
 import java.time.LocalDateTime;
 import java.util.*;
 import java.util.concurrent.Executor;
+import java.util.concurrent.RejectedExecutionException;
 
 import io.mosip.idrepository.core.constant.CredentialTriggerAction;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -102,17 +103,21 @@ public class CredentialStatusManager {
 	private AuditHelper auditHelper;
 
 	/**
-	 * Security-propagating pool used so publish/update responses are not blocked on credential
-	 * issuance (I2). Falls back to sync drain when the bean is absent (unit tests).
+	 * Dedicated security-propagating pool for post-commit credential orchestration (separate from
+	 * {@code withSecurityContext} / biometric extraction). Falls back to sync drain when absent.
 	 */
 	@Autowired(required = false)
-	@Qualifier("withSecurityContext")
+	@Qualifier("credentialAfterCommitExecutor")
 	private Executor credentialAfterCommitExecutor;
 	
 	/**
 	 * Drain {@link PendingCredentialSync} after the identity transaction has returned its connection
 	 * to the pool. Polls on the caller thread (ThreadLocal), then runs issuance asynchronously so
 	 * {@code draft/publish} / identity update can return without waiting on credential work (I2).
+	 * <p>
+	 * On {@link RejectedExecutionException} the task is restored and executed on the caller thread
+	 * so a saturated queue cannot drop issuance after the identity commit or fail the HTTP response.
+	 * </p>
 	 */
 	@Transactional(propagation = Propagation.NOT_SUPPORTED)
 	public void runPendingAfterIdentityCommit() {
@@ -123,7 +128,16 @@ public class CredentialStatusManager {
 		Runnable work = () -> processSynchronouslyAfterIssueCredential(task.getPlainUin(), task.getEncryptedUin(),
 				task.getUinStatus(), task.getExpiryTimestamp(), task.isUpdate(), task.getRequestId());
 		if (credentialAfterCommitExecutor != null) {
-			credentialAfterCommitExecutor.execute(work);
+			try {
+				credentialAfterCommitExecutor.execute(work);
+			} catch (RejectedExecutionException e) {
+				// Task already polled; run sync so issuance is not dropped and publish/update
+				// does not fail after the identity commit.
+				mosipLogger.warn(IdRepoSecurityManager.getUser(), this.getClass().getSimpleName(),
+						"runPendingAfterIdentityCommit",
+						"credentialAfterCommitExecutor rejected task; running sync. " + e.getMessage());
+				work.run();
+			}
 		} else {
 			work.run();
 		}

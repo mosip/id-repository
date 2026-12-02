@@ -403,6 +403,22 @@ public class IdRepoConstants {
 	/** Config key: template extraction executor queue capacity. */
 	public static final String EXTRACT_TEMPLATE_QUEUE_CAPACITY = "mosip.idrepo.extract.template.queue-capacity";
 
+	/**
+	 * Config key: post-commit credential orchestration executor core size.
+	 * Must stay separate from {@link #EXTRACT_TEMPLATE_CORE_POOL_SIZE} / {@code withSecurityContext}
+	 * so issuance workers waiting on biometric extraction cannot starve that pool.
+	 */
+	public static final String CREDENTIAL_AFTER_COMMIT_CORE_POOL_SIZE =
+			"mosip.idrepo.credential.after-commit.core-pool-size";
+
+	/** Config key: post-commit credential orchestration executor max size. */
+	public static final String CREDENTIAL_AFTER_COMMIT_MAX_POOL_SIZE =
+			"mosip.idrepo.credential.after-commit.max-pool-size";
+
+	/** Config key: post-commit credential orchestration executor queue capacity. */
+	public static final String CREDENTIAL_AFTER_COMMIT_QUEUE_CAPACITY =
+			"mosip.idrepo.credential.after-commit.queue-capacity";
+
 	/** Config key: async thread-pool monitor interval in milliseconds. */
 	public static final String MONITOR_THREAD_QUEUE_IN_MS = "mosip.idrepo.monitor-thread-queue-in-ms";
 

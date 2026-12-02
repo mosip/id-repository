@@ -19,15 +19,20 @@ public class TrimExceptionMessageTest {
 
 	@Test
 	public void trimLongMessageToMaxLength() {
-		String message = "x".repeat(500);
+		String message = "x".repeat(600);
 		String trimmed = trimExceptionMessage.trimExceptionMessage(message);
-		assertEquals(400, trimmed.length());
-		assertEquals("x".repeat(400), trimmed);
+		assertEquals(TrimExceptionMessage.MESSAGE_LENGTH, trimmed.length());
+		assertEquals("x".repeat(TrimExceptionMessage.MESSAGE_LENGTH), trimmed);
 	}
 
 	@Test
 	public void trimMessageExactlyAtMaxLength() {
-		String message = "y".repeat(400);
+		String message = "y".repeat(TrimExceptionMessage.MESSAGE_LENGTH);
 		assertEquals(message, trimExceptionMessage.trimExceptionMessage(message));
+	}
+
+	@Test
+	public void trimNullReturnsNull() {
+		assertEquals(null, trimExceptionMessage.trimExceptionMessage(null));
 	}
 }

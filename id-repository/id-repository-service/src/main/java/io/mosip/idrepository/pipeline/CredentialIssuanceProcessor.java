@@ -94,7 +94,10 @@ public class CredentialIssuanceProcessor {
 			if (responseObject != null && responseObject.getErrors() != null && !responseObject.getErrors().isEmpty()) {
 				ErrorDTO error = responseObject.getErrors().get(0);
 				credential.setStatusCode(CredentialStatusCode.FAILED.name());
-				credential.setStatusComment(error.getMessage());
+				LOGGER.error(IdRepoSecurityManager.getUser(), this.getClass().getSimpleName(), "processEntity",
+						"Credential issuance failed requestId=" + credential.getRequestId()
+								+ " code=" + error.getErrorCode() + " message=" + error.getMessage());
+				credential.setStatusComment(trimMessage.trimExceptionMessage(error.getMessage()));
 				retryCount = credential.getRetryCount() != null ? credential.getRetryCount() + 1 : 1;
 			} else if (responseObject != null && responseObject.getResponse() != null) {
 				CredentialServiceResponse credentialServiceResponse = responseObject.getResponse();
