@@ -131,7 +131,15 @@ check_port_free() {
       fi
     fi
   fi
-  [[ -z "$pids" ]] && return 0
+  if [[ -z "$pids" ]]; then
+    local connected_port
+    connected_port="$(curl --noproxy '*' -s -o /dev/null --max-time 2 \
+      -w '%{remote_port}' http://localhost:8090/ || true)"
+    if [[ "$connected_port" == 8090 ]]; then
+      die "Port 8090 is already in use. The owning PID is unavailable. Free the port, then rerun."
+    fi
+    return 0
+  fi
   echo "ERROR: port 8090 is already in use by:" >&2
   for p in $pids; do
     ps -o pid=,args= -p "$p" >&2 2>/dev/null \

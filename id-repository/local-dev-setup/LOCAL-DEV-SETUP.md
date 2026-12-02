@@ -726,8 +726,24 @@ started from IntelliJ IDEA or VS Code, or a different application uses port
 
 **Solution:** `run-idrepo-local.sh run` / `start` (and the `.bat`
 equivalents) stop an earlier JAR started by the script. They do not stop other
-processes. If port 8090 is still taken, they print the PID and command line and
-exit without starting. Stop that process from the IDE, or:
+processes. If port 8090 is still taken, they exit without starting and print
+the PID and command line when available.
+
+If the script reports **The owning PID is unavailable**, find the process
+using the command for your platform. On Windows, run this in PowerShell
+without a `-State` filter:
+
+```powershell
+Get-NetTCPConnection -LocalPort 8090 | Select-Object -Unique OwningProcess
+```
+
+On macOS or Linux, look for the listener in the output:
+
+```bash
+lsof -nP -iTCP:8090
+```
+
+Once you have identified the process, stop it from the IDE or use its PID:
 
 ```bash
 kill <PID>                      # macOS / Linux
