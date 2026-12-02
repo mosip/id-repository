@@ -23,6 +23,8 @@ import org.mockito.Mock;
 import org.mockito.junit.MockitoJUnitRunner;
 import org.springframework.test.util.ReflectionTestUtils;
 
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+
 import io.mosip.idrepository.core.constant.IdRepoConstants;
 import io.mosip.idrepository.core.constant.IdType;
 import io.mosip.idrepository.core.dto.CredentialServiceRequestDto;
@@ -205,6 +207,29 @@ public class InProcessIdentityClientTest {
 				.thenReturn(expected);
 
 		assertSame(expected, client.retrieveIdentity(request, null));
+		verify(idRepoProxyService, times(2)).retrieveIdentity(any(), any(), any(), any());
+	}
+
+	@Test
+	public void retrieveIdentityExhaustedNoRecordIncrementsMetric() throws Exception {
+		ReflectionTestUtils.setField(client, "noRecordRetryAttempts", 2);
+		ReflectionTestUtils.setField(client, "noRecordRetrySleepMs", 1L);
+		SimpleMeterRegistry registry = new SimpleMeterRegistry();
+		ReflectionTestUtils.setField(client, "meterRegistry", registry);
+		CredentialServiceRequestDto request = baseRequest(UIN);
+		when(idRequestValidator.validateUin(UIN)).thenReturn(true);
+		when(idRepoProxyService.retrieveIdentity(any(), any(), any(), any()))
+				.thenThrow(new IdRepoAppException(io.mosip.idrepository.core.constant.IdRepoErrorConstants.NO_RECORD_FOUND));
+
+		try {
+			client.retrieveIdentity(request, null);
+			org.junit.Assert.fail("expected IdRepoException");
+		} catch (IdRepoException expected) {
+			assertEquals(1.0, registry.counter("idrepo.identity.retrieve.no_record_retries_exhausted",
+					"idType", "UIN", "code",
+					io.mosip.idrepository.core.constant.IdRepoErrorConstants.NO_RECORD_FOUND.getErrorCode()).count(),
+					0.0);
+		}
 		verify(idRepoProxyService, times(2)).retrieveIdentity(any(), any(), any(), any());
 	}
 

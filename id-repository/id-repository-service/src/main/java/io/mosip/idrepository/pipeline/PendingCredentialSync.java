@@ -30,6 +30,11 @@ public final class PendingCredentialSync {
 		PENDING.set(new Task(plainUin, encryptedUin, uinStatus, expiryTimestamp, isUpdate, requestId));
 	}
 
+	/** @return {@code true} when this thread has a pending credential-sync task. */
+	public static boolean hasPending() {
+		return PENDING.get() != null;
+	}
+
 	/** @return pending task, or {@code null} */
 	public static Task poll() {
 		Task task = PENDING.get();

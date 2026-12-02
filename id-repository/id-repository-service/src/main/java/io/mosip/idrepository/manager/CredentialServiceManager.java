@@ -277,8 +277,25 @@ public class CredentialServiceManager {
 	 * @param credentialRequestResponseConsumer callback after credreq response
 	 * @param idaEventModelConsumer             callback after IDA event publish
 	 */
+	/**
+	 * Async entry for callers that have not already scheduled post-commit work.
+	 * Prefer {@link #notifyVIDCredentialSync} when submitting onto
+	 * {@code credentialAfterCommitExecutor} after identity commit (I3).
+	 */
 	@Async
 	public void notifyVIDCredential(String uin, String status, List<VidInfoDTO> vids, boolean isUpdated,
+			IntFunction<String> saltRetreivalFunction,
+			BiConsumer<CredentialIssueRequestWrapperDto, Map<String, Object>> credentialRequestResponseConsumer,
+			Consumer<EventModel> idaEventModelConsumer) {
+		notifyVIDCredentialSync(uin, status, vids, isUpdated, saltRetreivalFunction,
+				credentialRequestResponseConsumer, idaEventModelConsumer);
+	}
+
+	/**
+	 * Synchronous VID credential / IDA notify body. Safe to run on
+	 * {@code credentialAfterCommitExecutor} after the identity TX has returned.
+	 */
+	public void notifyVIDCredentialSync(String uin, String status, List<VidInfoDTO> vids, boolean isUpdated,
 			IntFunction<String> saltRetreivalFunction,
 			BiConsumer<CredentialIssueRequestWrapperDto, Map<String, Object>> credentialRequestResponseConsumer,
 			Consumer<EventModel> idaEventModelConsumer) {

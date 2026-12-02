@@ -74,6 +74,7 @@ import io.mosip.idrepository.identity.repository.UinRepo;
 import io.mosip.idrepository.manager.CredentialStatusManager;
 import io.mosip.idrepository.pipeline.InProcessVidClient;
 import io.mosip.idrepository.pipeline.PendingCredentialSync;
+import io.mosip.idrepository.pipeline.PendingVidNotify;
 import io.mosip.kernel.biometrics.constant.BiometricType;
 import io.mosip.kernel.biometrics.entities.BIR;
 import io.mosip.kernel.biometrics.spi.CbeffUtil;
@@ -220,14 +221,17 @@ public class IdRepoProxyServiceImpl implements IdRepoService<IdRequestDTO, IdRes
 
 		} catch (IdRepoAppException e) {
 			PendingCredentialSync.clear();
+			PendingVidNotify.clear();
 			mosipLogger.error(IdRepoSecurityManager.getUser(), ID_REPO_SERVICE_IMPL, ADD_IDENTITY, e.getErrorText());
 			throw new IdRepoAppException(e.getErrorCode(), e.getErrorText(), e);
 		} catch (DataAccessException | TransactionException | JDBCConnectionException e) {
 			PendingCredentialSync.clear();
+			PendingVidNotify.clear();
 			mosipLogger.error(IdRepoSecurityManager.getUser(), ID_REPO_SERVICE_IMPL, ADD_IDENTITY, e.getMessage());
 			throw new IdRepoAppException(DATABASE_ACCESS_ERROR, e);
 		} catch (IdRepoAppUncheckedException e) {
 			PendingCredentialSync.clear();
+			PendingVidNotify.clear();
 			mosipLogger.error(IdRepoSecurityManager.getUser(), ID_REPO_SERVICE_IMPL, ADD_IDENTITY,
 					"\n" + e.getMessage());
 			throw new IdRepoAppException(e.getErrorCode(), e.getErrorText(), e);
@@ -313,13 +317,7 @@ public class IdRepoProxyServiceImpl implements IdRepoService<IdRequestDTO, IdRes
 					"\n" + e.getMessage());
 			throw new IdRepoAppException(DATABASE_ACCESS_ERROR, e);
 		} catch (IdRepoAppException | IdRepoAppUncheckedException e) {
-			mosipLogger.error(IdRepoSecurityManager.getUser(), ID_REPO_SERVICE_IMPL, RETRIEVE_IDENTITY,
-					"\n" + e.getMessage());
-			String errorCode = (e instanceof IdRepoAppException) ? ((IdRepoAppException) e).getErrorCode()
-					: ((IdRepoAppUncheckedException) e).getErrorCode();
-			String errorMsg = (e instanceof IdRepoAppException) ? ((IdRepoAppException) e).getErrorText()
-					: ((IdRepoAppUncheckedException) e).getErrorText();
-			throw new IdRepoAppException(errorCode, errorMsg, e);
+			throw rethrowRetrieveFailure(e);
 		}
 	}
 
@@ -449,13 +447,7 @@ public class IdRepoProxyServiceImpl implements IdRepoService<IdRequestDTO, IdRes
 						"\n" + e.getMessage());
 				throw new IdRepoAppException(DATABASE_ACCESS_ERROR, e);
 			} catch (IdRepoAppException | IdRepoAppUncheckedException e) {
-				mosipLogger.error(IdRepoSecurityManager.getUser(), ID_REPO_SERVICE_IMPL, RETRIEVE_IDENTITY,
-						"\n" + e.getMessage());
-				String errorCode = (e instanceof IdRepoAppException) ? ((IdRepoAppException) e).getErrorCode()
-						: ((IdRepoAppUncheckedException) e).getErrorCode();
-				String errorMsg = (e instanceof IdRepoAppException) ? ((IdRepoAppException) e).getErrorText()
-						: ((IdRepoAppUncheckedException) e).getErrorText();
-				throw new IdRepoAppException(errorCode, errorMsg, e);
+				throw rethrowRetrieveFailure(e);
 			}
 		} finally {
 			IdentityServicePerformanceLog.log(mosipLogger, "IdRepoProxyServiceImpl", "retrieveIdentityByRid", startNanos);
@@ -858,9 +850,11 @@ public class IdRepoProxyServiceImpl implements IdRepoService<IdRequestDTO, IdRes
 			}
 		} catch (IdRepoAppException e) {
 			PendingCredentialSync.clear();
+			PendingVidNotify.clear();
 			throw e;
 		} catch (DataAccessException | TransactionException | JDBCConnectionException e) {
 			PendingCredentialSync.clear();
+			PendingVidNotify.clear();
 			mosipLogger.error(IdRepoSecurityManager.getUser(), ID_REPO_SERVICE_IMPL, UPDATE_IDENTITY, e.getMessage());
 			throw new IdRepoAppException(DATABASE_ACCESS_ERROR, e);
 		} finally {
@@ -1211,14 +1205,27 @@ public class IdRepoProxyServiceImpl implements IdRepoService<IdRequestDTO, IdRes
 					"\n" + e.getMessage());
 			throw new IdRepoAppException(DATABASE_ACCESS_ERROR, e);
 		} catch (IdRepoAppException | IdRepoAppUncheckedException e) {
+			throw rethrowRetrieveFailure(e);
+		}
+	}
+
+	/**
+	 * Re-throws retrieve failures, logging {@code NO_RECORD_FOUND} at DEBUG (expected during
+	 * post-commit credential retries) and other codes at ERROR.
+	 */
+	private IdRepoAppException rethrowRetrieveFailure(Exception e) {
+		String errorCode = (e instanceof IdRepoAppException) ? ((IdRepoAppException) e).getErrorCode()
+				: ((IdRepoAppUncheckedException) e).getErrorCode();
+		String errorMsg = (e instanceof IdRepoAppException) ? ((IdRepoAppException) e).getErrorText()
+				: ((IdRepoAppUncheckedException) e).getErrorText();
+		if (NO_RECORD_FOUND.getErrorCode().equals(errorCode)) {
+			mosipLogger.debug(IdRepoSecurityManager.getUser(), ID_REPO_SERVICE_IMPL, RETRIEVE_IDENTITY,
+					errorCode + " " + errorMsg);
+		} else {
 			mosipLogger.error(IdRepoSecurityManager.getUser(), ID_REPO_SERVICE_IMPL, RETRIEVE_IDENTITY,
 					"\n" + e.getMessage());
-			String errorCode = (e instanceof IdRepoAppException) ? ((IdRepoAppException) e).getErrorCode()
-					: ((IdRepoAppUncheckedException) e).getErrorCode();
-			String errorMsg = (e instanceof IdRepoAppException) ? ((IdRepoAppException) e).getErrorText()
-					: ((IdRepoAppUncheckedException) e).getErrorText();
-			throw new IdRepoAppException(errorCode, errorMsg, e);
 		}
+		return new IdRepoAppException(errorCode, errorMsg, e);
 	}
 
 	/**

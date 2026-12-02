@@ -9,6 +9,8 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Component;
 
+import io.micrometer.core.instrument.MeterRegistry;
+
 import io.mosip.idrepository.credential.store.constant.CredentialConstants;
 import io.mosip.idrepository.credential.store.exception.IdRepoException;
 import io.mosip.idrepository.core.constant.IdRepoConstants;
@@ -61,6 +63,10 @@ public class InProcessIdentityClient {
 	@Autowired
 	@Lazy
 	private IdRequestValidator idRequestValidator;
+
+	/** Optional; when present, exhausted IDC-007 retries increment {@code idrepo.identity.retrieve.no_record_retries_exhausted}. */
+	@Autowired(required = false)
+	private MeterRegistry meterRegistry;
 
 	/**
 	 * Retrieves identity data for credential issuance (UIN, VID, or handle).
@@ -161,7 +167,15 @@ public class InProcessIdentityClient {
 			try {
 				return call.get();
 			} catch (IdRepoAppException e) {
-				if (!isRetryableIdentityMiss(e) || attempt == maxAttempts) {
+				if (!isRetryableIdentityMiss(e)) {
+					throw e;
+				}
+				if (attempt == maxAttempts) {
+					recordNoRecordRetriesExhausted(idTypeLabel, e.getErrorCode());
+					mosipLogger.error(IdRepoSecurityManager.getUser(), getClass().getSimpleName(),
+							"retrieveWithNoRecordRetry",
+							e.getErrorCode() + " exhausted " + maxAttempts + " attempts for idType="
+									+ idTypeLabel);
 					throw e;
 				}
 				lastRetryable = e;
@@ -179,6 +193,15 @@ public class InProcessIdentityClient {
 		}
 		throw lastRetryable != null ? lastRetryable
 				: new IdRepoAppException(IdRepoErrorConstants.UNKNOWN_ERROR);
+	}
+
+	private void recordNoRecordRetriesExhausted(String idTypeLabel, String errorCode) {
+		if (meterRegistry == null) {
+			return;
+		}
+		meterRegistry.counter("idrepo.identity.retrieve.no_record_retries_exhausted",
+				"idType", idTypeLabel != null ? idTypeLabel : "unknown",
+				"code", errorCode != null ? errorCode : "unknown").increment();
 	}
 
 	/**
