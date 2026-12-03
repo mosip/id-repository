@@ -158,10 +158,6 @@ public class IdRepoUtil extends AdminTestUtil {
 			}
 		}
 
-		if (isTaggedArrayHandleScenario(testCaseName) && !schemaHasHandleOfType("array")) {
-			throw new SkipException(
-					"No array-typed handle in the current IdSchema — " + GlobalConstants.FEATURE_NOT_SUPPORTED_MESSAGE);
-		}
 		// Schema-capability skips for the generic (field-name-agnostic) handle scenarios. Each test
 		// declares the capability it needs via its name; if the live schema can't support it, skip.
 		if (testCaseName.contains("_missingRequiredHandle") && !schemaHasRequiredHandle()) {
@@ -528,10 +524,6 @@ public class IdRepoUtil extends AdminTestUtil {
 	/** True when the schema declares at least one handle field of the given "type" ("string"/"array"). */
 	public static boolean schemaHasHandleOfType(String type) {
 		return resolveHandleOfType(type) != null;
-	}
-
-	public static boolean isTaggedArrayHandleScenario(String testCaseName) {
-		return testCaseName.contains("_oneValueTagged") || testCaseName.contains("_noValueTagged");
 	}
 
 	/** True when the named field is both a handle and schema type {@code array}. */

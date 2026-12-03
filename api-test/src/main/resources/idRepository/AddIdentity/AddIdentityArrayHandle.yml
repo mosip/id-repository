@@ -1698,6 +1698,7 @@ AddIdentity:
     endPoint: /idrepository/v1/identity/
     description: Add identity with two values in the array handle field where only the first is tagged handle - identity is created and only the tagged value is registered as a handle
     uniqueIdentifier: TC_IDRepo_AddIdentityArrayHandle_56
+    requiredHandleFields: [functionalId]
     role: testrig
     restMethod: post
     inputTemplate: idRepository/AddIdentity/addIdentity_$LANGNUMBER$
@@ -1728,6 +1729,7 @@ AddIdentity:
     endPoint: /idrepository/v1/identity/
     description: Add identity with two values in the array handle field and no handle tag on either - identity is created and every value is registered as a handle
     uniqueIdentifier: TC_IDRepo_AddIdentityArrayHandle_57
+    requiredHandleFields: [functionalId]
     role: testrig
     restMethod: post
     inputTemplate: idRepository/AddIdentity/addIdentity_$LANGNUMBER$
