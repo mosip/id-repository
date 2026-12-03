@@ -44,6 +44,8 @@ import io.mosip.kernel.core.logger.spi.Logger;
  * Dispatch mode is controlled by {@link IdRepoConstants#AUDIT_ASYNC_ENABLED}
  * ({@code mosip.idrepo.audit.async-enabled}). When async, work runs on the
  * {@code withSecurityContext} executor so outbound auth headers are preserved.
+ * {@code createdBy} comes from {@link IdRepoSecurityManager#getUser()} at build time on the
+ * caller thread (must carry a SecurityContext — see DelegatingSecurityContext executors).
  * </p>
  *
  * @see AuditRequestBuilder
