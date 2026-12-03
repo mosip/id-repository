@@ -5,9 +5,12 @@ import static io.mosip.idrepository.core.constant.IdRepoConstants.IDREPO_CACHE_U
 import static io.mosip.idrepository.core.constant.IdRepoErrorConstants.ENCRYPTION_DECRYPTION_FAILED;
 import static io.mosip.idrepository.core.constant.IdRepoErrorConstants.INVALID_INPUT_PARAMETER;
 
+import java.nio.charset.StandardCharsets;
 import java.security.NoSuchAlgorithmException;
+import java.util.Base64;
 import java.util.Date;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.function.IntFunction;
@@ -25,8 +28,11 @@ import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.core.userdetails.UserDetails;
 
+import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+
+import io.mosip.kernel.core.authmanager.authadapter.model.AuthUserDetails;
 
 import io.mosip.idrepository.core.builder.RestRequestBuilder;
 import io.mosip.idrepository.core.constant.IdRepoConstants;
@@ -299,14 +305,42 @@ public class IdRepoSecurityManager {
 	}
 
 	/**
-	 * Returns the authenticated username from the Spring Security context.
+	 * Claim keys tried (in order) when MOSIP {@link AuthUserDetails} was built with a null
+	 * {@code userId} because the access token lacked {@code preferred_username}.
+	 */
+	private static final List<String> JWT_USER_CLAIM_KEYS = List.of("preferred_username", "azp", "client_id", "sub");
+
+	private static final ObjectMapper JWT_PAYLOAD_MAPPER = new ObjectMapper();
+
+	private static final TypeReference<Map<String, Object>> MAP_TYPE = new TypeReference<>() {
+	};
+
+	/**
+	 * Returns the authenticated actor id from the Spring Security context.
 	 * <p>
-	 * Prefers {@link UserDetails#getUsername()} when the principal is a
-	 * {@link UserDetails}; otherwise falls back to {@link Authentication#getName()}.
-	 * Returns an empty string when there is no authentication or the caller is anonymous.
+	 * MOSIP auth stores {@link AuthUserDetails} as the principal. Its
+	 * {@link UserDetails#getUsername()} is {@code MosipUserDto.userId}, which the auth
+	 * adapter sets only from JWT {@code preferred_username}. Service-account tokens
+	 * sometimes omit that claim (userId null) even though {@code azp}/{@code sub} are
+	 * present — older {@code getUser()} then returned empty and audit-manager rejected
+	 * {@code createdBy} ({@code KER-AUD-001}).
 	 * </p>
+	 * <p>
+	 * Resolution order:
+	 * </p>
+	 * <ol>
+	 * <li>{@link UserDetails#getUsername()} when non-blank</li>
+	 * <li>{@link AuthUserDetails#getUserId()} when non-blank</li>
+	 * <li>JWT access-token claims on {@link AuthUserDetails#getToken()}:
+	 * {@code preferred_username}, {@code azp}, {@code client_id}, {@code sub}</li>
+	 * <li>{@link Authentication#getName()} when not anonymous</li>
+	 * <li>String principal when not anonymous</li>
+	 * </ol>
+	 * Returns {@code ""} when there is no usable authenticated identity on this thread
+	 * (missing SecurityContext — typical on plain pool/reactor threads without
+	 * {@code DelegatingSecurityContext*}).
 	 *
-	 * @return authenticated username, or empty string if anonymous/unauthenticated
+	 * @return authenticated actor id, or empty string if anonymous/unauthenticated
 	 */
 	public static String getUser() {
 		Authentication authentication = SecurityContextHolder.getContext() != null
@@ -317,14 +351,78 @@ public class IdRepoSecurityManager {
 		}
 		Object principal = authentication.getPrincipal();
 		if (principal instanceof UserDetails userDetails) {
-			String username = userDetails.getUsername();
-			return username != null ? username : "";
+			String username = usable(userDetails.getUsername());
+			if (username != null) {
+				return username;
+			}
 		}
-		String name = authentication.getName();
-		if (name == null || name.isBlank() || "anonymousUser".equals(name)) {
-			return "";
+		if (principal instanceof AuthUserDetails authUserDetails) {
+			String userId = usable(authUserDetails.getUserId());
+			if (userId != null) {
+				return userId;
+			}
+			String fromToken = usable(userIdFromAccessToken(authUserDetails.getToken()));
+			if (fromToken != null) {
+				return fromToken;
+			}
 		}
-		return name;
+		String name = usable(authentication.getName());
+		if (name != null && !"anonymousUser".equals(name)) {
+			return name;
+		}
+		if (principal instanceof String principalName) {
+			String s = usable(principalName);
+			if (s != null && !"anonymousUser".equals(s)) {
+				return s;
+			}
+		}
+		return "";
+	}
+
+	private static String usable(String value) {
+		if (value == null) {
+			return null;
+		}
+		String trimmed = value.trim();
+		return trimmed.isEmpty() ? null : trimmed;
+	}
+
+	/**
+	 * Reads actor id from an already-validated access token payload (no signature check).
+	 */
+	public static String userIdFromAccessToken(String jwt) {
+		if (jwt == null || jwt.isBlank()) {
+			return null;
+		}
+		String[] parts = jwt.split("\\.");
+		if (parts.length < 2) {
+			return null;
+		}
+		try {
+			String payloadJson = new String(Base64.getUrlDecoder().decode(padBase64Url(parts[1])),
+					StandardCharsets.UTF_8);
+			Map<String, Object> claims = JWT_PAYLOAD_MAPPER.readValue(payloadJson, MAP_TYPE);
+			for (String key : JWT_USER_CLAIM_KEYS) {
+				Object value = claims.get(key);
+				if (value instanceof String s) {
+					String usable = usable(s);
+					if (usable != null) {
+						return usable;
+					}
+				}
+			}
+		} catch (Exception e) {
+			return null;
+		}
+		return null;
+	}
+
+	private static String padBase64Url(String part) {
+		int mod = part.length() % 4;
+		if (mod == 0) {
+			return part;
+		}
+		return part + "====".substring(mod);
 	}
 
 	/**

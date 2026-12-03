@@ -46,14 +46,20 @@ public class RestTemplateConfig {
 	private RestTemplate restTemplate;
 
 	/**
-	 * Configures inheritable security context and a custom response error handler on startup.
+	 * Configures thread-local security context and a custom response error handler on startup.
+	 * <p>
+	 * Use {@link SecurityContextHolder#MODE_THREADLOCAL} (not inheritable): pool worker threads
+	 * are reused and do not pick up a request's context via inheritable ThreadLocals. Async work
+	 * must use {@code DelegatingSecurityContextAsyncTaskExecutor} beans
+	 * ({@code withSecurityContext}, {@code credentialAfterCommitExecutor}).
+	 * </p>
 	 */
 	@PostConstruct
 	/**
 	 * Init.
 	 */
 	public void init() {
-		SecurityContextHolder.setStrategyName(SecurityContextHolder.MODE_INHERITABLETHREADLOCAL);
+		SecurityContextHolder.setStrategyName(SecurityContextHolder.MODE_THREADLOCAL);
 		restTemplate.setErrorHandler(new DefaultResponseErrorHandler() {
 
 			protected void handleError(ClientHttpResponse response, HttpStatus statusCode) throws IOException {
