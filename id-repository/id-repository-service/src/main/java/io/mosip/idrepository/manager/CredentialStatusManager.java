@@ -204,7 +204,11 @@ public class CredentialStatusManager {
 				.filter(row -> CredentialRequestStatusLifecycle.NEW.toString().equals(row.getStatus()))
 				.toList();
 		for (CredentialRequestStatus credentialRequestStatus : newRows) {
-			cancelIssuedRequest(requestId != null ? requestId : credentialRequestStatus.getRequestId());
+			// Cancel only a *prior* issuance on UPDATE. CREATE has nothing to invalidate.
+			// With convention-based requestIds (RID reused), cancelId == issueRequestId —
+			// publishing INVALID then re-issuing the same id races partner STORED and leaves
+			// credential_transaction INVALID (seen as ~8% of auth rows in posttests).
+			maybeCancelPriorIssuedRequest(isUpdate, requestId, credentialRequestStatus.getRequestId());
 			CredentialPipelineContext.set(plainUin, encryptedUin, triggerAction);
 			try {
 				credManager.notifyUinCredential(plainUin, credentialRequestStatus.getIdExpiryTimestamp(), activeStatus,
@@ -216,6 +220,29 @@ public class CredentialStatusManager {
 				CredentialPipelineContext.clear();
 			}
 		}
+	}
+
+	/**
+	 * Publishes {@code INVALID} for a previous credential request when re-issuing on UPDATE.
+	 * <p>
+	 * Skips when {@code isUpdate} is false (CREATE), when there is no cancel target, or when
+	 * the cancel target is the same id about to be notified (convention-based RID reuse).
+	 * Expire/block paths still call {@link #cancelIssuedRequest(String)} directly.
+	 * </p>
+	 *
+	 * @param isUpdate        {@code true} for identity update re-issue
+	 * @param pipelineRequestId request id from {@link PendingCredentialSync} (often RID)
+	 * @param issueRequestId  request id on the NEW status row (issued to credreq next)
+	 */
+	private void maybeCancelPriorIssuedRequest(boolean isUpdate, String pipelineRequestId, String issueRequestId) {
+		if (!isUpdate) {
+			return;
+		}
+		String cancelId = pipelineRequestId != null ? pipelineRequestId : issueRequestId;
+		if (cancelId == null || Objects.equals(cancelId, issueRequestId)) {
+			return;
+		}
+		cancelIssuedRequest(cancelId);
 	}
 
 	private void processDeletedRowsForIndividual(String plainUin, String encryptedUin, String requestId,
@@ -394,9 +421,10 @@ public class CredentialStatusManager {
 	}
 
 	/**
-	 * 
-	 * @param requestId
-	 * @throws IdRepoDataValidationException
+	 * Publishes {@code INVALID} on {@code CREDENTIAL_STATUS_UPDATE} for an existing request.
+	 * Used for expire cleanup and DELETED/block processing — not for CREATE re-issue of the same id.
+	 *
+	 * @param requestId credential request id to invalidate; ignored when {@code null}
 	 */
 	private void cancelIssuedRequest(String requestId) {
 		if (Objects.nonNull(requestId)) {
