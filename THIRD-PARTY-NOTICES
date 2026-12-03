@@ -197,14 +197,17 @@ Homepage: https://github.com/multiformats/java-multibase
 ================================================================================
 Package: dom4j (dom4j:dom4j)
 Version: 1.1
-License: UNKNOWN (no license stated in the artifact's pom or jar; used by the api-test module only)
+License: 
+ - dom4j: dom4j License (BSD-style, Copyright 2001 MetaStuff, Ltd.; no SPDX identifier; upstream tag dom4j-1-1), see licenses/dom4j-1.1.txt
+ - bundled org.dom4j.io.aelfred classes: Aelfred2 License (David Brownell; reciprocal) and original AElfred terms (Microstar Software Ltd.), see licenses/Aelfred2.txt
+ - used by the api-test module only
 Homepage: https://dom4j.github.io/
 ================================================================================
 
 ================================================================================
 Package: dom4j (org.dom4j:dom4j)
 Version: 2.1.3
-License: BSD-3-Clause
+License: dom4j License (BSD-style with DOM4J naming and credit conditions; no SPDX identifier), see licenses/dom4j.txt
 Homepage: https://dom4j.github.io/
 ================================================================================
 

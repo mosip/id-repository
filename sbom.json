@@ -8405,7 +8405,7 @@
         "versionInfo": "4.2.1",
         "downloadLocation": "NOASSERTION",
         "filesAnalyzed": false,
-        "licenseConcluded": "BSD-4-Clause",
+        "licenseConcluded": "BSD-2-Clause",
         "externalRefs": [
           {
             "referenceCategory": "PACKAGE-MANAGER",
@@ -8420,7 +8420,7 @@
         "versionInfo": "2.1.3",
         "downloadLocation": "NOASSERTION",
         "filesAnalyzed": false,
-        "licenseConcluded": "BSD-3-Clause",
+        "licenseConcluded": "LicenseRef-dom4j",
         "externalRefs": [
           {
             "referenceCategory": "PACKAGE-MANAGER",
@@ -15774,6 +15774,15 @@
         "name": "Various licenses (see individual files)",
         "extractedText": "Various licenses (see individual files)",
         "comment": "Verbatim license reference from the package metadata (Maven pom <licenses>)."
+      },
+      {
+        "licenseId": "LicenseRef-dom4j",
+        "name": "dom4j License",
+        "extractedText": "Copyright 2001-2016 (C) MetaStuff, Ltd. and DOM4J contributors. All Rights Reserved.\n\nRedistribution and use of this software and associated documentation\n(\"Software\"), with or without modification, are permitted provided\nthat the following conditions are met:\n\n1. Redistributions of source code must retain copyright\n   statements and notices.  Redistributions must also contain a\n   copy of this document.\n \n2. Redistributions in binary form must reproduce the\n   above copyright notice, this list of conditions and the\n   following disclaimer in the documentation and/or other\n   materials provided with the distribution.\n \n3. The name \"DOM4J\" must not be used to endorse or promote\n   products derived from this Software without prior written\n   permission of MetaStuff, Ltd.  For written permission,\n   please contact dom4j-info@metastuff.com.\n \n4. Products derived from this Software may not be called \"DOM4J\"\n   nor may \"DOM4J\" appear in their names without prior written\n   permission of MetaStuff, Ltd. DOM4J is a registered\n   trademark of MetaStuff, Ltd.\n \n5. Due credit should be given to the DOM4J Project - https://dom4j.github.io/\n \nTHIS SOFTWARE IS PROVIDED BY METASTUFF, LTD. AND CONTRIBUTORS\n``AS IS'' AND ANY EXPRESSED OR IMPLIED WARRANTIES, INCLUDING, BUT\nNOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND\nFITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED.  IN NO EVENT SHALL\nMETASTUFF, LTD. OR ITS CONTRIBUTORS BE LIABLE FOR ANY DIRECT,\nINDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES\n(INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR\nSERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)\nHOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT,\nSTRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)\nARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED\nOF THE POSSIBILITY OF SUCH DAMAGE.",
+        "seeAlsos": [
+          "https://raw.githubusercontent.com/dom4j/dom4j/version-2.1.3/LICENSE"
+        ],
+        "comment": "BSD-style license with DOM4J naming and credit conditions; no SPDX identifier."
       }
     ]
   }
