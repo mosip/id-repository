@@ -42,6 +42,9 @@ sanity-test-output.log
 /wiremock/
 /io/
 
+# Local posttest dumps / host run artifacts (never commit)
+.local/
+
 # Local api-test secrets (copy from api-test/run-local.env.example)
 api-test/.env.local
 .env.local
