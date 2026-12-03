@@ -199,7 +199,7 @@ Package: dom4j (dom4j:dom4j)
 Version: 1.1
 License: 
  - dom4j: dom4j License (BSD-style, Copyright 2001 MetaStuff, Ltd.; no SPDX identifier; upstream tag dom4j-1-1), see licenses/dom4j-1.1.txt
- - bundled org.dom4j.io.aelfred classes: Aelfred2 License (David Brownell; reciprocal) and original AElfred terms (Microstar Software Ltd.), see licenses/Aelfred2.txt
+ - bundled org.dom4j.io.aelfred classes: Aelfred2 License (David Brownell; reciprocal) and original AElfred terms (Microstar Software Ltd.), see licenses/Aelfred2.txt and licenses/AElfred-Microstar.txt (Microstar copyright and disclaimer, retained as that license requires)
  - used by the api-test module only
 Homepage: https://dom4j.github.io/
 ================================================================================
