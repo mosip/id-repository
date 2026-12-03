@@ -45,7 +45,7 @@ Homepage: https://maven.apache.org/plugins/
 
 ================================================================================
 Package: PostgreSQL JDBC Driver (org.postgresql:postgresql)
-Version: Not specified
+Version: 42.6.1
 License: BSD-2-Clause (Inferred from project’s official repository)
 Homepage: https://jdbc.postgresql.org/
 ================================================================================
@@ -53,7 +53,7 @@ Homepage: https://jdbc.postgresql.org/
 ================================================================================
 Package: Jackson Libraries
 (com.fasterxml.jackson.core, com.fasterxml.jackson.databind, com.fasterxml.jackson.datatype.jsr310, com.fasterxml.jackson.dataformat.xml, com.fasterxml.jackson.module.jaxb-annotations)
-Version: Not specified
+Version: 2.15.4 (jackson-databind)
 License: Apache License 2.0
 Homepage: https://github.com/FasterXML/jackson
 ================================================================================
@@ -61,15 +61,15 @@ Homepage: https://github.com/FasterXML/jackson
 ================================================================================
 Package: SLF4J API
 (org.slf4j:slf4j-api, org.slf4j:jcl-over-slf4j, org.slf4j:jul-to-slf4j)
-Version: 1.7.5 (for bridges), not specified otherwise
+Version: 2.0.12 (slf4j-api 1.7.30 also present transitively)
 License: MIT License (Inferred from project’s official repository)
 Homepage: http://www.slf4j.org/
 ================================================================================
 
 ================================================================================
 Package: H2 Database (com.h2database:h2)
-Version: Not specified
-License: EPL 1.0 (Inferred from project’s official repository)
+Version: 1.4.197, 2.2.224
+License: Mozilla Public License 2.0
 Homepage: https://www.h2database.com/
 ================================================================================
 
@@ -97,7 +97,7 @@ Homepage: http://modelmapper.org/
 
 ================================================================================
 Package: Log4j API (org.apache.logging.log4j:log4j-api)
-Version: Not specified
+Version: 2.21.1
 License: Apache License 2.0
 Homepage: https://logging.apache.org/log4j/2.x/
 ================================================================================
@@ -135,6 +135,181 @@ Package: Google Gson (com.google.code.gson:gson)
 Version: 2.10.1
 License: Apache License 2.0
 Homepage: https://github.com/google/gson
+================================================================================
+
+================================================================================
+Package: iText
+(com.itextpdf:itextpdf, com.itextpdf.tool:xmlworker, com.itextpdf:itext7-core, com.itextpdf:kernel, com.itextpdf:io, com.itextpdf:layout, com.itextpdf:forms, com.itextpdf:pdfa, com.itextpdf:sign, com.itextpdf:barcodes, com.itextpdf:html2pdf)
+Version: 5.5.13.3 (itextpdf, xmlworker), 7.1.0 (iText 7 modules), 2.0.0 (html2pdf)
+License: GNU Affero General Public License v3.0 only, with iText additional terms under AGPL Section 7 (used by the api-test module only)
+Homepage: https://itextpdf.com/
+================================================================================
+
+================================================================================
+Package: MOSIP Khazana (io.mosip.commons:khazana)
+Version: 1.4.0-SNAPSHOT
+License: Mozilla Public License 2.0
+Homepage: https://github.com/mosip/khazana
+================================================================================
+
+================================================================================
+Package: MOSIP Mock MDS (io.mosip.mock.mds:mock-mds)
+Version: 1.5.0-SNAPSHOT
+License: Mozilla Public License 2.0
+Homepage: https://github.com/mosip/mosip-mock-services
+================================================================================
+
+================================================================================
+Package: MOSIP API Test Commons (io.mosip.testrig.apitest.commons:apitest-commons)
+Version: 1.8.0-SNAPSHOT
+License: Mozilla Public License 2.0
+Homepage: https://github.com/mosip/mosip-functional-tests
+================================================================================
+
+================================================================================
+Package: Key Formats Java (com.danubetech:key-formats-java)
+Version: 1.2.0
+License: Apache License 2.0
+Homepage: https://github.com/danubetech/key-formats-java
+================================================================================
+
+================================================================================
+Package: JSON-LD Common Java (decentralized-identity:jsonld-common-java)
+Version: 1.0.0
+License: Apache License 2.0
+Homepage: https://github.com/decentralized-identity/jsonld-common-java
+================================================================================
+
+================================================================================
+Package: LD Signatures Java (info.weboftrust:ld-signatures-java)
+Version: 1.0.0
+License: Apache License 2.0
+Homepage: https://github.com/WebOfTrustInfo/ld-signatures-java
+================================================================================
+
+================================================================================
+Package: Java Multibase (com.github.multiformats:java-multibase)
+Version: v1.1.0
+License: MIT License
+Homepage: https://github.com/multiformats/java-multibase
+================================================================================
+
+================================================================================
+Package: dom4j (dom4j:dom4j)
+Version: 1.1
+License: UNKNOWN (no license stated in the artifact's pom or jar; used by the api-test module only)
+Homepage: https://dom4j.github.io/
+================================================================================
+
+================================================================================
+Package: dom4j (org.dom4j:dom4j)
+Version: 2.1.3
+License: BSD-3-Clause
+Homepage: https://dom4j.github.io/
+================================================================================
+
+================================================================================
+Package: Hibernate ORM (org.hibernate.orm:hibernate-core, org.hibernate.orm:hibernate-hikaricp)
+Version: 6.4.4.Final
+License: GNU Lesser General Public License v2.1 only
+Homepage: https://hibernate.org/orm/
+================================================================================
+
+================================================================================
+Package: Netty
+(io.netty:netty-codec-dns, io.netty:netty-codec-http2, io.netty:netty-resolver-dns, io.netty:netty-resolver-dns-classes-macos, io.netty:netty-resolver-dns-native-macos, io.netty:netty-transport-classes-epoll)
+Version: 4.1.107.Final
+License: Apache License 2.0
+Homepage: https://netty.io/
+================================================================================
+
+================================================================================
+Package: Reactor Netty
+(io.projectreactor.netty:reactor-netty-core, io.projectreactor.netty:reactor-netty-http)
+Version: 1.1.16
+License: Apache License 2.0
+Homepage: https://github.com/reactor/reactor-netty
+================================================================================
+
+================================================================================
+Package: AWS SDK for Java 2.x
+(software.amazon.awssdk: annotations, apache-client, arns, auth, aws-core, aws-query-protocol, aws-xml-protocol, checksums, checksums-spi, crt-core, endpoints-spi, http-auth, http-auth-aws, http-auth-aws-eventstream, http-auth-spi, http-client-spi, identity-spi, json-utils, metrics-spi, netty-nio-client, profiles, protocol-core, regions, retries, retries-spi, s3, sdk-core, third-party-jackson-core, utils; software.amazon.eventstream:eventstream 1.0.1)
+Version: 2.26.31
+License: Apache License 2.0
+Homepage: https://github.com/aws/aws-sdk-java-v2
+================================================================================
+
+================================================================================
+Package: Apache PDFBox
+(org.apache.pdfbox:pdfbox, org.apache.pdfbox:fontbox, org.apache.pdfbox:pdfbox-io)
+Version: 3.0.3
+License: Apache License 2.0
+Homepage: https://pdfbox.apache.org/
+================================================================================
+
+================================================================================
+Package: Kotlin Standard Library
+(org.jetbrains.kotlin:kotlin-stdlib-jdk7, org.jetbrains.kotlin:kotlin-stdlib-jdk8)
+Version: 1.9.22
+License: Apache License 2.0
+Homepage: https://kotlinlang.org/
+================================================================================
+
+================================================================================
+Package: Okio (com.squareup.okio:okio-jvm)
+Version: 3.6.0
+License: Apache License 2.0
+Homepage: https://github.com/square/okio
+================================================================================
+
+================================================================================
+Package: Caffeine (com.github.ben-manes.caffeine:caffeine)
+Version: 3.1.8
+License: Apache License 2.0
+Homepage: https://github.com/ben-manes/caffeine
+================================================================================
+
+================================================================================
+Package: java-json-tools
+(com.github.java-json-tools:btf, com.github.java-json-tools:jackson-coreutils-equivalence, com.github.java-json-tools:msg-simple, com.github.java-json-tools:uri-template)
+Version: btf 1.3, jackson-coreutils-equivalence 1.0, msg-simple 1.2, uri-template 0.10
+License: Apache License 2.0
+Homepage: https://github.com/java-json-tools
+================================================================================
+
+================================================================================
+Package: Error Prone Annotations (com.google.errorprone:error_prone_annotations)
+Version: 2.21.1
+License: Apache License 2.0
+Homepage: https://errorprone.info/
+================================================================================
+
+================================================================================
+Package: SmallRye Jandex (io.smallrye:jandex)
+Version: 3.1.2
+License: Apache License 2.0
+Homepage: https://github.com/smallrye/jandex
+================================================================================
+
+================================================================================
+Package: Jakarta Dependency Injection API (jakarta.inject:jakarta.inject-api)
+Version: 2.0.1
+License: Apache License 2.0
+Homepage: https://github.com/jakartaee/inject
+================================================================================
+
+================================================================================
+Package: Jakarta Transactions API (jakarta.transaction:jakarta.transaction-api)
+Version: 2.0.1
+License: Eclipse Public License 2.0
+Homepage: https://github.com/jakartaee/transactions
+================================================================================
+
+================================================================================
+Package: JavaMail API (com.sun.mail:mailapi)
+Version: 1.6.2
+License: Common Development and Distribution License 1.1
+Homepage: https://javaee.github.io/javamail/
 ================================================================================
 
 Full license texts and additional details for each of the above packages are available in the license/ directory of this repository. Please refer to those files or the original source of each package for complete legal terms and conditions.
