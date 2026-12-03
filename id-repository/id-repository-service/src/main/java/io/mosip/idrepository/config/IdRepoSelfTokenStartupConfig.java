@@ -10,8 +10,12 @@ import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 import org.springframework.web.client.RestTemplate;
 
+import io.mosip.idrepository.core.security.IdRepoSecurityManager;
 import io.mosip.kernel.auth.defaultadapter.helper.TokenHelper;
 import io.mosip.kernel.auth.defaultadapter.model.TokenHolder;
+
+import jakarta.annotation.PostConstruct;
+import jakarta.annotation.PreDestroy;
 
 /**
  * Warms the kernel-auth service-account token cache at application startup.
@@ -70,6 +74,22 @@ public class IdRepoSelfTokenStartupConfig {
 		this.tokenHelper = tokenHelper;
 		this.cachedToken = cachedToken;
 		this.plainRestTemplate = plainRestTemplate;
+	}
+
+	/**
+	 * Wires the self-token cache into {@link IdRepoSecurityManager#getUser()} so audit /
+	 * {@code cr_by} still resolve an actor when the thread has no SecurityContext
+	 * (scheduled jobs, after-commit workers). Uses the real JWT claims — not a hardcoded name.
+	 */
+	@PostConstruct
+	public void registerSelfTokenForAuditActor() {
+		IdRepoSecurityManager.registerAccessTokenSupplier(cachedToken::getToken);
+	}
+
+	/** Clears the static self-token supplier on shutdown. */
+	@PreDestroy
+	public void clearSelfTokenForAuditActor() {
+		IdRepoSecurityManager.clearAccessTokenSupplier();
 	}
 
 	/**
