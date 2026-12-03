@@ -21,6 +21,7 @@ import org.springframework.cache.CacheManager;
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.context.ApplicationContext;
 import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.core.userdetails.UserDetails;
 
@@ -300,23 +301,30 @@ public class IdRepoSecurityManager {
 	/**
 	 * Returns the authenticated username from the Spring Security context.
 	 * <p>
-	 * Used as the user identifier in structured logging and audit across all ID Repository
-	 * modules. Returns an empty string when no authenticated {@link UserDetails} principal
-	 * is present (anonymous / unauthenticated / non-UserDetails principal).
+	 * Prefers {@link UserDetails#getUsername()} when the principal is a
+	 * {@link UserDetails}; otherwise falls back to {@link Authentication#getName()}.
+	 * Returns an empty string when there is no authentication or the caller is anonymous.
 	 * </p>
 	 *
 	 * @return authenticated username, or empty string if anonymous/unauthenticated
 	 */
 	public static String getUser() {
-		if (Objects.nonNull(SecurityContextHolder.getContext())
-				&& Objects.nonNull(SecurityContextHolder.getContext().getAuthentication())
-				&& Objects.nonNull(SecurityContextHolder.getContext().getAuthentication().getPrincipal())
-				&& SecurityContextHolder.getContext().getAuthentication().getPrincipal() instanceof UserDetails) {	
-			return ((UserDetails) SecurityContextHolder.getContext().getAuthentication().getPrincipal())
-					.getUsername();
-		} else {
+		Authentication authentication = SecurityContextHolder.getContext() != null
+				? SecurityContextHolder.getContext().getAuthentication()
+				: null;
+		if (authentication == null || !authentication.isAuthenticated()) {
 			return "";
 		}
+		Object principal = authentication.getPrincipal();
+		if (principal instanceof UserDetails userDetails) {
+			String username = userDetails.getUsername();
+			return username != null ? username : "";
+		}
+		String name = authentication.getName();
+		if (name == null || name.isBlank() || "anonymousUser".equals(name)) {
+			return "";
+		}
+		return name;
 	}
 
 	/**

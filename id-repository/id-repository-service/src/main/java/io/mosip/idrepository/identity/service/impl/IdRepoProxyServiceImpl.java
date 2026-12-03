@@ -181,11 +181,13 @@ public class IdRepoProxyServiceImpl implements IdRepoService<IdRequestDTO, IdRes
 	/** Name set as the type of identity events sent to IDA. */
 	private String idaEventTypeName;
 
-	@Value("${mosip.idrepo.bio.extraction.timeout-seconds:30}")
+	@Value("${mosip.idrepo.bio.extraction.timeout-seconds:90}")
 	/**
 	 * Maximum seconds to wait for the template extractions of one CBEFF file
-	 * ({@code mosip.idrepo.bio.extraction.timeout-seconds}, default 30). On timeout the
-	 * retrieve fails.
+	 * ({@code mosip.idrepo.bio.extraction.timeout-seconds}, default 90). On timeout the
+	 * retrieve fails. Under cellbox load, concurrent draft extract + credential issuance
+	 * can queue past 30s and surface as CRS-003; 90s absorbs that without holding the
+	 * identity JDBC connection (extraction runs off the DB thread).
 	 */
 	private long extractionTimeoutSeconds;
 

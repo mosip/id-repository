@@ -73,3 +73,15 @@ mosip.biometric.sdk.providers.face.mosip-ref-impl-sdk-client.classname
 ## Misc properties
 * `mosip.idrepo.datetime.future-time-adjustment` : Configuration for +/- time period adjustment in minutes for the request time validation, so that the requests originating from a system that is not in time-sync will be accepted for the time period.
 * `mosip.idrepo.active-async-thread-count` : number of async threads created in IDRepo services. This count is divided into 4 thread groups configured in IdRepoConfig.class
+
+## Consolidated service tunables (`id-repository-default.properties`)
+Optional keys with Java/bootstrap defaults (also in `local-dev-setup/deps/mosip-config/`):
+
+* `mosip.idrepo.bio.extraction.timeout-seconds` — wait for biometric template extract (raise under load to avoid IDS-009 → CRS-003)
+* `mosip.idrepo.extract.template.*` — extract executor pool
+* `mosip.idrepo.credential.after-commit.*` — post-commit credential worker pool (keep separate from extract)
+* `mosip.idrepo.identity.retrieve.no-record.retry-*` — IDC-007 / NO_RECORD retries after publish
+* `mosip.idrepo.identity|vid|credential.pool.*` / `mosip.idrepo.datasource.pool.*` — Hikari budgets
+* `mosip.idrepo.audit.async-enabled` / `mosip.idrepo.websub.publish.async-enabled`
+* `mosip.idrepo.rest.client.max-in-memory-size` / `mosip.idrepo.objectstore.max-object-size-bytes`
+* `credential.service.application.id` — alias of `mosip.credential.service.application.id` for EncryptionUtil
