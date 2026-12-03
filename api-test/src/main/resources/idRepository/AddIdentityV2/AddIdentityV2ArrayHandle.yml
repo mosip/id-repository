@@ -90,7 +90,7 @@ AddIdentityV2ArrayHandle:
       "status": "ACTIVATED"
     }'
 
-  IdRepository_AddIdentityArrayHandleV2_WithMultipleEmailWithoutHandle_Pos:
+  IdRepository_AddIdentityArrayHandleV2_WithMultipleEmailWithoutHandle:
     endPoint: /idrepository/v1/identity/v2
     description: Verify that the system successfully adds an identity with array handle values using Add Identity V2 when the API is called with multiple email entries and no email tagged as handle
     uniqueIdentifier: TC_IDRepo_AddIdentityArrayHandleV2_03

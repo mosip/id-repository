@@ -158,12 +158,9 @@ public class IdRepoUtil extends AdminTestUtil {
 			}
 		}
 
-		if ((testCaseName.contains("_GenericArrayHandleSelective")
-				|| testCaseName.contains("_GenericArrayHandleDefault"))
-				&& (schemaFieldIsArrayHandle(resolveEmailFieldName()) || !schemaHasHandleOfType("array")
-						|| (testCaseName.contains("_StringLookup") && !schemaHasHandleOfType("string")))) {
-			throw new SkipException("No separate generic handle scenario for this schema — "
-					+ GlobalConstants.FEATURE_NOT_SUPPORTED_MESSAGE);
+		if (isTaggedArrayHandleScenario(testCaseName) && !schemaHasHandleOfType("array")) {
+			throw new SkipException(
+					"No array-typed handle in the current IdSchema — " + GlobalConstants.FEATURE_NOT_SUPPORTED_MESSAGE);
 		}
 		// Schema-capability skips for the generic (field-name-agnostic) handle scenarios. Each test
 		// declares the capability it needs via its name; if the live schema can't support it, skip.
@@ -533,6 +530,10 @@ public class IdRepoUtil extends AdminTestUtil {
 		return resolveHandleOfType(type) != null;
 	}
 
+	public static boolean isTaggedArrayHandleScenario(String testCaseName) {
+		return testCaseName.contains("_oneValueTagged") || testCaseName.contains("_noValueTagged");
+	}
+
 	/** True when the named field is both a handle and schema type {@code array}. */
 	public static boolean schemaFieldIsArrayHandle(String fieldName) {
 		if (fieldName == null || fieldName.isBlank()) {
@@ -549,7 +550,6 @@ public class IdRepoUtil extends AdminTestUtil {
 	/** Update/add cases that rewrite email as [{value, tags}], not as a string. */
 	private static boolean testRequiresArrayTypedEmail(String testCaseName) {
 		return testCaseName.contains("_WithMultipleEmail")
-				|| testCaseName.contains("_EmailArrayHandle")
 				|| testCaseName.contains("_RetainTaggedEmail")
 				|| testCaseName.contains("_WithLengthyEmailArray")
 				|| testCaseName.contains("_WithMultipleHandlesDifferentDomains")

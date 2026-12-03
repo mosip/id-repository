@@ -1694,10 +1694,10 @@ AddIdentity:
       ]
     }'
 
-  IdRepository_AddIdentity_GenericArrayHandleSelective_smoke_Pos:
+  IdRepository_AddIdentity_array_handle_oneValueTagged_smoke_Pos:
     endPoint: /idrepository/v1/identity/
-    description: Verify tagged array handle lookup succeeds and untagged lookup returns IDR-IDC-007
-    uniqueIdentifier: TC_IDRepo_AddIdentityGenericArrayHandle_01
+    description: Add identity with two values in the array handle field where only the first is tagged handle - identity is created and only the tagged value is registered as a handle
+    uniqueIdentifier: TC_IDRepo_AddIdentityArrayHandle_56
     role: testrig
     restMethod: post
     inputTemplate: idRepository/AddIdentity/addIdentity_$LANGNUMBER$
@@ -1720,12 +1720,14 @@ AddIdentity:
       "category": "individualBiometrics",
       "requesttime": "$TIMESTAMP$"
     }'
-    output: '{"status": "ACTIVATED"}'
+    output: '{
+      "status": "ACTIVATED"
+    }'
 
-  IdRepository_AddIdentity_GenericArrayHandleDefault_smoke_Pos:
+  IdRepository_AddIdentity_array_handle_noValueTagged_smoke_Pos:
     endPoint: /idrepository/v1/identity/
-    description: Verify every untagged array value resolves to the created identity
-    uniqueIdentifier: TC_IDRepo_AddIdentityGenericArrayHandle_02
+    description: Add identity with two values in the array handle field and no handle tag on either - identity is created and every value is registered as a handle
+    uniqueIdentifier: TC_IDRepo_AddIdentityArrayHandle_57
     role: testrig
     restMethod: post
     inputTemplate: idRepository/AddIdentity/addIdentity_$LANGNUMBER$
@@ -1748,4 +1750,6 @@ AddIdentity:
       "category": "individualBiometrics",
       "requesttime": "$TIMESTAMP$"
     }'
-    output: '{"status": "ACTIVATED"}'
+    output: '{
+      "status": "ACTIVATED"
+    }'

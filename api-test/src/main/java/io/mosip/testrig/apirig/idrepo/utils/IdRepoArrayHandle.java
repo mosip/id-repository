@@ -10,6 +10,8 @@ import java.util.Map;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
+import org.springframework.expression.spel.standard.SpelExpressionParser;
+import org.springframework.expression.spel.support.SimpleEvaluationContext;
 import io.mosip.testrig.apirig.testrunner.BaseTestCase;
 import io.mosip.testrig.apirig.utils.AdminTestUtil;
 
@@ -92,30 +94,47 @@ public class IdRepoArrayHandle {
 
 	// ===== Public Entry Points =====
 
-	public static Map<String, String> lookupHandles(String inputJson, String testCaseName) {
-		boolean generic = testCaseName.contains("_GenericArrayHandleSelective")
-				|| testCaseName.contains("_GenericArrayHandleDefault");
-		boolean email = testCaseName.contains("_WithMultipleEmail_And_OneEmail_As_Handle")
-				|| testCaseName.contains("_WithMultipleEmailWithoutHandle");
-		if (!generic && !email) {
+	public static Map<String, String> arrayHandleLookupIds(String inputJson, String testCaseName) {
+		if (!IdRepoUtil.isTaggedArrayHandleScenario(testCaseName)) {
 			return Map.of();
 		}
+
 		JSONObject identity = new JSONObject(inputJson).getJSONObject("request").getJSONObject("identity");
-		String arrayField = generic ? IdRepoUtil.resolveHandleOfType("array") : IdRepoUtil.resolveEmailFieldName();
-		Map<String, String> handles = new java.util.LinkedHashMap<>();
+		String arrayField = resolveSelectedArrayHandle(identity);
+		String postfix = resolveHandlePostfix(arrayField);
 		JSONArray values = identity.getJSONArray(arrayField);
+		Map<String, String> handles = new LinkedHashMap<>();
 		for (int index = 0; index < values.length(); index++) {
-			handles.put("HANDLE" + (index + 1), lookupHandle(arrayField, values.getJSONObject(index).getString("value")));
-		}
-		String stringField = generic ? IdRepoUtil.resolveHandleOfType("string") : null;
-		if (stringField != null) {
-			handles.put("STRINGHANDLE", lookupHandle(stringField, identity.getString(stringField)));
+			String value = values.getJSONObject(index).getString("value");
+			handles.put("HANDLE" + (index + 1), value.trim().toLowerCase(Locale.ROOT) + postfix);
 		}
 		return handles;
 	}
 
-	private static String lookupHandle(String field, String value) {
-		return value.trim().toLowerCase(Locale.ROOT) + "@" + field;
+	private static String resolveSelectedArrayHandle(JSONObject identity) {
+		JSONArray selectedHandles = identity.optJSONArray("selectedHandles");
+		if (selectedHandles != null) {
+			for (int i = 0; i < selectedHandles.length(); i++) {
+				String field = selectedHandles.getString(i);
+				if (identity.optJSONArray(field) != null) {
+					return field;
+				}
+			}
+		}
+		throw new IllegalStateException("The rendered identity has no selected array handle for the tagged-value test");
+	}
+
+	private static String resolveHandlePostfix(String field) {
+		String key = "mosip.identity.fieldid.handle-postfix.mapping";
+		String mapping = System.getProperty(key, IdRepoConfigManager.getproperty(key));
+		if (mapping.isBlank()) {
+			return "@" + field;
+		}
+
+		Map<?, ?> postfixes = new SpelExpressionParser().parseExpression(mapping)
+				.getValue(SimpleEvaluationContext.forReadOnlyDataBinding().build(), Map.class);
+		String postfix = (String) postfixes.get(field);
+		return postfix == null ? "@" + field : postfix;
 	}
 
 	/**
@@ -138,33 +157,11 @@ public class IdRepoArrayHandle {
 		JSONObject jsonObj = new JSONObject(inputJson);
 		JSONObject request = jsonObj.getJSONObject("request");
 		JSONObject identity = request.getJSONObject("identity");
-		if (testCaseName.contains("_GenericArrayHandleSelective")
-				|| testCaseName.contains("_GenericArrayHandleDefault")) {
-			String arrayField = IdRepoUtil.resolveHandleOfType("array");
-			String stringField = IdRepoUtil.resolveHandleOfType("string");
-			JSONObject first = new JSONObject().put("value", IdRepoUtil.schemaHandleValue(arrayField));
-			if (testCaseName.contains("_GenericArrayHandleSelective")) {
-				first.put("tags", new JSONArray().put("handle"));
-			}
-			JSONObject second = new JSONObject().put("value", IdRepoUtil.schemaHandleValue(arrayField));
-			identity.put(arrayField, new JSONArray().put(first).put(second));
-			JSONArray selected = new JSONArray().put(arrayField);
-			if (stringField != null) {
-				identity.put(stringField, IdRepoUtil.schemaHandleValue(stringField));
-				selected.put(stringField);
-			}
-			identity.put("selectedHandles", selected);
-			return jsonObj.toString();
-		}
+		String valueTaggedField = IdRepoUtil.isTaggedArrayHandleScenario(testCaseName)
+				? resolveSelectedArrayHandle(identity)
+				: null;
 		uniquifyArrayHandleValues(identity);
 		String emailResult = IdRepoUtil.resolveEmailFieldName();
-
-		if ((testCaseName.contains("_WithMultipleEmail_And_OneEmail_As_Handle")
-				|| testCaseName.contains("_WithMultipleEmailWithoutHandle"))
-				&& !identity.getJSONArray("selectedHandles").toList().contains(emailResult)) {
-			throw new org.testng.SkipException("Email array handle is not selected — "
-					+ io.mosip.testrig.apirig.utils.GlobalConstants.FEATURE_NOT_SUPPORTED_MESSAGE);
-		}
 
 		// Handle cases that modify selectedHandles globally — resolved before per-handle loop.
 		// More-specific patterns checked before substrings they contain.
@@ -289,6 +286,9 @@ public class IdRepoArrayHandle {
 		JSONArray selectedHandles = identity.getJSONArray("selectedHandles");
 		for (int i = 0; i < selectedHandles.length(); i++) {
 			String handle = selectedHandles.getString(i);
+			if (valueTaggedField != null && !valueTaggedField.equals(handle)) {
+				continue;
+			}
 			if (!identity.has(handle)) continue;
 			Object handleObj = identity.get(handle);
 			if (!(handleObj instanceof JSONArray)) continue;
@@ -500,7 +500,9 @@ public class IdRepoArrayHandle {
 		// More-specific patterns must appear before shorter substrings they contain:
 		//   _withmultiplevaluesandwithouttags before _withouttags and _withmultiplevalues
 		//   _withfunctionalIdsUsedFirstTwoValueOutOfFive before _withfunctionalIdsUsedFirstTwoValue before _withfunctionalIds
-		if (testCaseName.contains("_withmultiplevaluesandwithouttags")) {
+		if (IdRepoUtil.isTaggedArrayHandleScenario(testCaseName)) {
+			applyTwoHandleValues(handleArray, handle, testCaseName.contains("_oneValueTagged"));
+		} else if (testCaseName.contains("_withmultiplevaluesandwithouttags")) {
 			applyMultipleValuesAndWithoutTags(handleArray);
 		} else if (testCaseName.contains("_onlywithtags")) {
 			applyOnlyWithTags(handleArray);
@@ -519,10 +521,10 @@ public class IdRepoArrayHandle {
 			applyMultipleHandlesWithoutValue(handleArray);
 		} else if (testCaseName.contains("_WithMultipleEmail_And_OneEmail_As_Handle")
 		        && handle.equals(IdRepoUtil.resolveEmailFieldName())) {
-		    applyMultipleEmailOneHandle(handleArray);
+		    applyTwoHandleValues(handleArray, handle, true);
 		} else if (testCaseName.contains("_WithMultipleEmailWithoutHandle")
 		        && handle.equals(IdRepoUtil.resolveEmailFieldName())) {
-		    applyMultipleEmailWithoutHandle(handleArray);
+		    applyTwoHandleValues(handleArray, handle, false);
 		} else if (testCaseName.contains("_SelectedHandlesOrderVariation")
 		        && handle.equals(IdRepoUtil.resolveEmailFieldName())) {
 		    applySelectedHandlesOrderVariation(handleArray);
@@ -615,10 +617,10 @@ public class IdRepoArrayHandle {
 			applyWithARandomNonHandleAttr(identity, selectedHandles);
 		} else if (testCaseName.contains("_WithMultipleEmail_And_OneEmail_As_Handle")
 		        && handle.equals(IdRepoUtil.resolveEmailFieldName())) {
-		    applyMultipleEmailOneHandle(handleArray);
+		    applyTwoHandleValues(handleArray, handle, true);
 		} else if (testCaseName.contains("_WithMultipleEmailWithoutHandle")
 		        && handle.equals(IdRepoUtil.resolveEmailFieldName())) {
-		    applyMultipleEmailWithoutHandle(handleArray);
+		    applyTwoHandleValues(handleArray, handle, false);
 		} else if (testCaseName.contains("_WithMultipleEmailHandlesTagged")
 		        && handle.equals(IdRepoUtil.resolveEmailFieldName())) {
 		    applyMultipleEmailHandlesTagged(handleArray);
@@ -988,18 +990,17 @@ public class IdRepoArrayHandle {
 		}
 	}
 	
-	/** {@code _WithMultipleEmail_And_OneEmail_As_Handle}: one email tagged {@code handle} plus one untagged email. */
-	private static void applyMultipleEmailOneHandle(JSONArray handleArray) {
-	    while (handleArray.length() > 0) {
-	        handleArray.remove(0);
-	    }
-	    JSONObject handleEmail = new JSONObject();
-	    handleEmail.put("value", "handle_" + BaseTestCase.generateRandomNumberString(6) + "@mail.com");
-	    handleEmail.put("tags", new JSONArray().put("handle"));
-	    JSONObject normalEmail = new JSONObject();
-	    normalEmail.put("value", "notification_" + BaseTestCase.generateRandomNumberString(6) + "@mail.com");
-	    handleArray.put(handleEmail);
-	    handleArray.put(normalEmail);
+	private static void applyTwoHandleValues(JSONArray handleArray, String handle, boolean tagFirst) {
+		while (handleArray.length() > 0) {
+			handleArray.remove(0);
+		}
+
+		JSONObject first = new JSONObject().put("value", IdRepoUtil.schemaHandleValue(handle));
+		if (tagFirst) {
+			first.put("tags", new JSONArray().put("handle"));
+		}
+		handleArray.put(first);
+		handleArray.put(new JSONObject().put("value", IdRepoUtil.schemaHandleValue(handle)));
 	}
 	
 	/** {@code _SelectedHandlesOrderVariation}: tags every email entry {@code [notification, handle]} (reversed order). */
@@ -1060,19 +1061,6 @@ public class IdRepoArrayHandle {
 	    handleArray.put(email1);
 	    handleArray.put(email2);
 	    handleArray.put(email3);
-	}
-	
-	/** {@code _WithMultipleEmailWithoutHandle}: two unique emails with no tags. */
-	private static void applyMultipleEmailWithoutHandle(JSONArray handleArray) {
-		while (handleArray.length() > 0) {
-			handleArray.remove(0);
-		}
-		JSONObject email1 = new JSONObject();
-		email1.put("value", "email01_" + BaseTestCase.generateRandomNumberString(6) + "@mosip.net");
-		JSONObject email2 = new JSONObject();
-		email2.put("value", "email02_" + BaseTestCase.generateRandomNumberString(6) + "@mosip.net");
-		handleArray.put(email1);
-		handleArray.put(email2);
 	}
 	
 	/** {@code _WithMultipleEmailHandlesTagged}: two unique emails, both tagged {@code handle}. */
