@@ -19,7 +19,7 @@ import io.mosip.kernel.core.authmanager.authadapter.model.MosipUserDto;
 
 /**
  * Resolves empty {@link IdRepoSecurityManager#getUser()}: null preferred_username on
- * AuthUserDetails, and missing SecurityContext (cellbox jobs / after-commit) via self-token.
+ * AuthUserDetails, and missing SecurityContext (jobs / after-commit) via self-token.
  */
 public class IdRepoSecurityManagerGetUserTest {
 
@@ -37,8 +37,8 @@ public class IdRepoSecurityManagerGetUserTest {
 
 	@Test
 	public void getUserUsesSelfTokenWhenSecurityContextMissing() {
-		// Cellbox failure shape: inbound/self JWT has preferred_username, but audit runs
-		// on a thread with no SecurityContext (job / after-commit without delegation).
+		// Inbound/self JWT has preferred_username, but audit runs on a thread with no
+		// SecurityContext (job / after-commit without delegation).
 		SecurityContextHolder.clearContext();
 		String token = unsignedJwt(
 				"{\"preferred_username\":\"service-account-mosip-idrepo-client\",\"azp\":\"mosip-idrepo-client\"}");
@@ -58,6 +58,7 @@ public class IdRepoSecurityManagerGetUserTest {
 
 	@Test
 	public void getUserFallsBackToAzpWhenPreferredUsernameMissingFromAuthUserDetails() {
+		// Auth adapter stored null userId; token still has azp (client-credentials shape).
 		MosipUserDto dto = new MosipUserDto();
 		dto.setUserId(null);
 		String token = unsignedJwt("{\"azp\":\"mosip-regproc-client\",\"sub\":\"f:uuid:client\"}");
