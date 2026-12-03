@@ -14,6 +14,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.function.IntFunction;
+import java.util.function.Supplier;
 import java.util.function.ToIntFunction;
 
 import jakarta.annotation.PostConstruct;
@@ -307,8 +308,10 @@ public class IdRepoSecurityManager {
 	/**
 	 * Claim keys tried (in order) when MOSIP {@link AuthUserDetails} was built with a null
 	 * {@code userId} because the access token lacked {@code preferred_username}.
+	 * Includes Keycloak MOSIP mapper claim {@code clientId} (see idrepo client protocolMappers).
 	 */
-	private static final List<String> JWT_USER_CLAIM_KEYS = List.of("preferred_username", "azp", "client_id", "sub");
+	private static final List<String> JWT_USER_CLAIM_KEYS = List.of("preferred_username", "azp", "clientId",
+			"client_id", "sub");
 
 	private static final ObjectMapper JWT_PAYLOAD_MAPPER = new ObjectMapper();
 
@@ -316,14 +319,40 @@ public class IdRepoSecurityManager {
 	};
 
 	/**
-	 * Returns the authenticated actor id from the Spring Security context.
+	 * Optional supplier of the process service-account JWT (kernel {@code TokenHolder}
+	 * cache). Used when the current thread has no SecurityContext — scheduled jobs,
+	 * after-commit workers, and other paths that still call audit / {@code cr_by}.
+	 * Registered from the service module; never a hardcoded username.
+	 */
+	private static volatile Supplier<String> accessTokenSupplier;
+
+	/**
+	 * Registers the supplier of the cached self-token JWT used when SecurityContext is empty.
+	 *
+	 * @param supplier returns the current client-credentials access token, or {@code null}
+	 */
+	public static void registerAccessTokenSupplier(Supplier<String> supplier) {
+		accessTokenSupplier = supplier;
+	}
+
+	/**
+	 * Clears {@link #registerAccessTokenSupplier(Supplier)} (tests).
+	 */
+	public static void clearAccessTokenSupplier() {
+		accessTokenSupplier = null;
+	}
+
+	/**
+	 * Returns the authenticated actor id for audit / {@code cr_by} / structured logs.
 	 * <p>
 	 * MOSIP auth stores {@link AuthUserDetails} as the principal. Its
 	 * {@link UserDetails#getUsername()} is {@code MosipUserDto.userId}, which the auth
-	 * adapter sets only from JWT {@code preferred_username}. Service-account tokens
-	 * sometimes omit that claim (userId null) even though {@code azp}/{@code sub} are
-	 * present — older {@code getUser()} then returned empty and audit-manager rejected
-	 * {@code createdBy} ({@code KER-AUD-001}).
+	 * adapter sets only from JWT {@code preferred_username}. That claim can be null on
+	 * some tokens even when {@code azp}/{@code clientId}/{@code sub} are present.
+	 * Separately, many idrepo paths run with <em>no</em> SecurityContext (jobs, pools
+	 * without {@code DelegatingSecurityContext*}) while outbound REST still uses the
+	 * cached self-token — older {@code getUser()} then returned {@code ""} and
+	 * audit-manager rejected {@code createdBy} ({@code KER-AUD-001}).
 	 * </p>
 	 * <p>
 	 * Resolution order:
@@ -331,23 +360,35 @@ public class IdRepoSecurityManager {
 	 * <ol>
 	 * <li>{@link UserDetails#getUsername()} when non-blank</li>
 	 * <li>{@link AuthUserDetails#getUserId()} when non-blank</li>
-	 * <li>JWT access-token claims on {@link AuthUserDetails#getToken()}:
-	 * {@code preferred_username}, {@code azp}, {@code client_id}, {@code sub}</li>
-	 * <li>{@link Authentication#getName()} when not anonymous</li>
-	 * <li>String principal when not anonymous</li>
+	 * <li>JWT on {@link AuthUserDetails#getToken()}: {@code preferred_username},
+	 * {@code azp}, {@code clientId}, {@code client_id}, {@code sub}</li>
+	 * <li>{@link Authentication#getName()} / String principal when not anonymous</li>
+	 * <li>Same claim order on the registered self-token supplier (service-account cache)</li>
 	 * </ol>
-	 * Returns {@code ""} when there is no usable authenticated identity on this thread
-	 * (missing SecurityContext — typical on plain pool/reactor threads without
-	 * {@code DelegatingSecurityContext*}).
 	 *
-	 * @return authenticated actor id, or empty string if anonymous/unauthenticated
+	 * @return authenticated actor id, or empty string if none available
 	 */
 	public static String getUser() {
+		String fromContext = userFromSecurityContext();
+		if (fromContext != null) {
+			return fromContext;
+		}
+		Supplier<String> supplier = accessTokenSupplier;
+		if (supplier != null) {
+			String fromSelf = usable(userIdFromAccessToken(supplier.get()));
+			if (fromSelf != null) {
+				return fromSelf;
+			}
+		}
+		return "";
+	}
+
+	private static String userFromSecurityContext() {
 		Authentication authentication = SecurityContextHolder.getContext() != null
 				? SecurityContextHolder.getContext().getAuthentication()
 				: null;
 		if (authentication == null || !authentication.isAuthenticated()) {
-			return "";
+			return null;
 		}
 		Object principal = authentication.getPrincipal();
 		if (principal instanceof UserDetails userDetails) {
@@ -376,7 +417,7 @@ public class IdRepoSecurityManager {
 				return s;
 			}
 		}
-		return "";
+		return null;
 	}
 
 	private static String usable(String value) {

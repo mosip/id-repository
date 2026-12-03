@@ -18,20 +18,32 @@ import io.mosip.kernel.core.authmanager.authadapter.model.AuthUserDetails;
 import io.mosip.kernel.core.authmanager.authadapter.model.MosipUserDto;
 
 /**
- * Resolves why {@link IdRepoSecurityManager#getUser()} returned empty for MOSIP
- * service-account tokens (null preferred_username → null AuthUserDetails.userId).
+ * Resolves empty {@link IdRepoSecurityManager#getUser()}: null preferred_username on
+ * AuthUserDetails, and missing SecurityContext (cellbox jobs / after-commit) via self-token.
  */
 public class IdRepoSecurityManagerGetUserTest {
 
 	@After
 	public void clearContext() {
 		SecurityContextHolder.clearContext();
+		IdRepoSecurityManager.clearAccessTokenSupplier();
 	}
 
 	@Test
-	public void getUserReturnsEmptyWhenNoAuthentication() {
+	public void getUserReturnsEmptyWhenNoAuthenticationAndNoSelfToken() {
 		SecurityContextHolder.clearContext();
 		assertEquals("", IdRepoSecurityManager.getUser());
+	}
+
+	@Test
+	public void getUserUsesSelfTokenWhenSecurityContextMissing() {
+		// Cellbox failure shape: inbound/self JWT has preferred_username, but audit runs
+		// on a thread with no SecurityContext (job / after-commit without delegation).
+		SecurityContextHolder.clearContext();
+		String token = unsignedJwt(
+				"{\"preferred_username\":\"service-account-mosip-idrepo-client\",\"azp\":\"mosip-idrepo-client\"}");
+		IdRepoSecurityManager.registerAccessTokenSupplier(() -> token);
+		assertEquals("service-account-mosip-idrepo-client", IdRepoSecurityManager.getUser());
 	}
 
 	@Test
@@ -46,7 +58,6 @@ public class IdRepoSecurityManagerGetUserTest {
 
 	@Test
 	public void getUserFallsBackToAzpWhenPreferredUsernameMissingFromAuthUserDetails() {
-		// Auth adapter stored null userId; token still has azp (client-credentials shape).
 		MosipUserDto dto = new MosipUserDto();
 		dto.setUserId(null);
 		String token = unsignedJwt("{\"azp\":\"mosip-regproc-client\",\"sub\":\"f:uuid:client\"}");
@@ -65,6 +76,17 @@ public class IdRepoSecurityManagerGetUserTest {
 		SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(principal, null,
 				List.of(new SimpleGrantedAuthority("ROLE_ID_REPOSITORY"))));
 		assertEquals("service-account-fallback", IdRepoSecurityManager.getUser());
+	}
+
+	@Test
+	public void getUserFallsBackToKeycloakClientIdClaim() {
+		MosipUserDto dto = new MosipUserDto();
+		dto.setUserId(null);
+		String token = unsignedJwt("{\"clientId\":\"mosip-idrepo-client\"}");
+		AuthUserDetails principal = new AuthUserDetails(dto, token);
+		SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(principal, null,
+				List.of(new SimpleGrantedAuthority("ROLE_ID_REPOSITORY"))));
+		assertEquals("mosip-idrepo-client", IdRepoSecurityManager.getUser());
 	}
 
 	@Test
