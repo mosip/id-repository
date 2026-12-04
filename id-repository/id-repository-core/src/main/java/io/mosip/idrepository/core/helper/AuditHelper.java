@@ -1,6 +1,7 @@
 package io.mosip.idrepository.core.helper;
 
 import java.util.concurrent.Executor;
+import java.util.concurrent.RejectedExecutionException;
 
 import io.mosip.idrepository.core.exception.RestServiceException;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -157,10 +158,14 @@ public class AuditHelper {
 
 	private void dispatch(Runnable task) {
 		if (asyncEnabled && securityContextExecutor != null) {
-			securityContextExecutor.execute(task);
-			return;
-		}
-		if (asyncEnabled && securityContextExecutor == null) {
+			try {
+				securityContextExecutor.execute(task);
+				return;
+			} catch (RejectedExecutionException e) {
+				mosipLogger.warn(IdRepoSecurityManager.getUser(), "AuditHelper", "dispatch",
+						"Audit executor rejected task; running sync");
+			}
+		} else if (asyncEnabled) {
 			mosipLogger.warn(IdRepoSecurityManager.getUser(), "AuditHelper", "dispatch",
 					"mosip.idrepo.audit.async-enabled=true but withSecurityContext executor missing; running sync");
 		}
