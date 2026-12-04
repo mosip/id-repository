@@ -25,7 +25,7 @@ As handles are revocable they provide strong privacy by default. If a user feels
     4. Get the salt for the input handle and generate the selected handle salted hash.
     5. Check if an entry exists with the same handle hash in the `mosip_idrepo.handle` table.
     6. Fails the `add_identity` request if an entry exists.
-    7. Otherwise, create an identity with UIN and Create an entry in the `mosip_idrepo.handle` table for each selected handle.
+    7. Otherwise, create an identity with UIN and create an `ACTIVATED` entry in the `mosip_idrepo.handle` table for each resolved handle.
     8. Issue credentials with the UIN. As part of handle support, we have made this issuance configurable.
     9. Issue credentials with the handle for each selected handle.
 * There were changes in IDA to support handle as a new IDType and also introduced regex-based handle validation.
@@ -36,6 +36,8 @@ As handles are revocable they provide strong privacy by default. If a user feels
     4. New hashes are inserted as `ACTIVATED`. Credentials are issued only for `ACTIVATED` handles.
     5. Omitting `selectedHandles` on a partial update keeps existing handles; omitting a field id from an explicit `selectedHandles` list revokes it.
 
+An empty `selectedHandles` array revokes all previous selections. Explicit `null` fails array schema validation. See [array handle resolution](Handle%20Support%20for%20Array%20values.md) and the [handle setup guide](how-to-setup-handle.md).
+
 ### How is the credential request ID created for handles?
 
 The RID passed in the `add_identity` request is used as a request ID in the `credential_request_status` table. But when the request has to be sent to the credential request generator, Same request ID is used for UIN credential and for the handle credential a new request ID is generated.
@@ -43,7 +45,7 @@ The RID passed in the `add_identity` request is used as a request ID in the `cre
 Request ID for each handle is generated using the RID and the handle value. RID is concatenated with the handle value and the SHA-256 hash is generated. Hex encoded value of the generated hash is finally used as the request ID.
  
 
-`# Questions
+### Questions
 
 1. If the system is configured to use more than one functional ID as a handle. Collision between 2 different functional 
 IDs result in denying the creation of a handle for a user.

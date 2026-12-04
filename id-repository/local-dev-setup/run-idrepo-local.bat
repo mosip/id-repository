@@ -339,5 +339,16 @@ exit /b 0
 
 REM Refuse to start when something else (e.g. an IDE run) already owns :8090. Never kills it.
 :check_port_free
-powershell -NoProfile -Command "$c = Get-NetTCPConnection -LocalPort 8090 -State Listen -ErrorAction SilentlyContinue; if (-not $c) { exit 0 }; Write-Host 'ERROR: port 8090 is already in use by:'; $c.OwningProcess | Sort-Object -Unique | ForEach-Object { $p = Get-CimInstance Win32_Process -Filter ('ProcessId=' + $_); Write-Host ('  PID ' + $_ + '  ' + $p.CommandLine) }; Write-Host 'Stop that process (IDE stop button, or: taskkill /PID <PID> /F), then rerun.'; exit 1"
+powershell -NoProfile -Command ^
+  "$c = Get-NetTCPConnection -LocalPort 8090 -State Listen -ErrorAction SilentlyContinue;" ^
+  "if (-not $c) {" ^
+  "  $client = New-Object System.Net.Sockets.TcpClient;" ^
+  "  try { $connected = $client.ConnectAsync('localhost', 8090).Wait(2000) -and $client.Connected }" ^
+  "  catch { $connected = $false } finally { $client.Dispose() };" ^
+  "  if (-not $connected) { exit 0 };" ^
+  "  Write-Host 'ERROR: Port 8090 is already in use. The owning PID is unavailable. Free the port, then rerun.'; exit 1" ^
+  "};" ^
+  "Write-Host 'ERROR: port 8090 is already in use by:';" ^
+  "$c.OwningProcess | Sort-Object -Unique | ForEach-Object { $p = Get-CimInstance Win32_Process -Filter ('ProcessId=' + $_); Write-Host ('  PID ' + $_ + '  ' + $p.CommandLine) };" ^
+  "Write-Host 'Stop that process (IDE stop button, or: taskkill /PID <PID> /F), then rerun.'; exit 1"
 exit /b %ERRORLEVEL%

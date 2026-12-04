@@ -191,3 +191,75 @@ RetrieveIdentity:
         }
       ]
     }'
+
+  IdRepository_RetrieveIdentity_array_handle_oneValueTagged_TaggedValue_Smoke_Pos:
+    endPoint: /idrepository/v1/identity/idvid/{id}?idType=HANDLE
+    description: Retrieve identity by the tagged array handle value - returns the UIN of the identity created with one value tagged
+    uniqueIdentifier: TC_IDRepo_RetrieveIdentityByUIN_14
+    requiredHandleFields: [functionalId]
+    additionalDependencies: TC_IDRepo_AddIdentityArrayHandle_56
+    role: idrepo
+    restMethod: get
+    inputTemplate: idRepository/RetrieveIdentityByUin/retrieveIdentityByUin
+    outputTemplate: idRepository/RetrieveIdentityByUin/retrieveIdentityByHandleResult
+    input: '{
+      "id": "$ID:AddIdentity_array_handle_oneValueTagged_smoke_Pos_HANDLE1$"
+    }'
+    output: '{
+      "uin": "$ID:AddIdentity_array_handle_oneValueTagged_smoke_Pos_UIN$"
+    }'
+
+  IdRepository_RetrieveIdentity_array_handle_oneValueTagged_UntaggedValue_Neg:
+    endPoint: /idrepository/v1/identity/idvid/{id}?idType=HANDLE
+    description: Retrieve identity by the untagged value whose sibling is tagged - IDR-IDC-007 because the value is not registered as a handle
+    uniqueIdentifier: TC_IDRepo_RetrieveIdentityByUIN_15
+    requiredHandleFields: [functionalId]
+    additionalDependencies: TC_IDRepo_AddIdentityArrayHandle_56
+    role: idrepo
+    restMethod: get
+    inputTemplate: idRepository/RetrieveIdentityByUin/retrieveIdentityByUin
+    outputTemplate: idRepository/error
+    input: '{
+      "id": "$ID:AddIdentity_array_handle_oneValueTagged_smoke_Pos_HANDLE2$"
+    }'
+    output: '{
+      "errors": [
+        {
+          "errorCode": "IDR-IDC-007"
+        }
+      ]
+    }'
+
+  IdRepository_RetrieveIdentity_array_handle_noValueTagged_FirstValue_Smoke_Pos:
+    endPoint: /idrepository/v1/identity/idvid/{id}?idType=HANDLE
+    description: Retrieve identity by the first array handle value when neither value is tagged - returns the UIN of the created identity
+    uniqueIdentifier: TC_IDRepo_RetrieveIdentityByUIN_16
+    requiredHandleFields: [functionalId]
+    additionalDependencies: TC_IDRepo_AddIdentityArrayHandle_57
+    role: idrepo
+    restMethod: get
+    inputTemplate: idRepository/RetrieveIdentityByUin/retrieveIdentityByUin
+    outputTemplate: idRepository/RetrieveIdentityByUin/retrieveIdentityByHandleResult
+    input: '{
+      "id": "$ID:AddIdentity_array_handle_noValueTagged_smoke_Pos_HANDLE1$"
+    }'
+    output: '{
+      "uin": "$ID:AddIdentity_array_handle_noValueTagged_smoke_Pos_UIN$"
+    }'
+
+  IdRepository_RetrieveIdentity_array_handle_noValueTagged_SecondValue_Smoke_Pos:
+    endPoint: /idrepository/v1/identity/idvid/{id}?idType=HANDLE
+    description: Retrieve identity by the second array handle value when neither value is tagged - returns the UIN of the created identity
+    uniqueIdentifier: TC_IDRepo_RetrieveIdentityByUIN_17
+    requiredHandleFields: [functionalId]
+    additionalDependencies: TC_IDRepo_AddIdentityArrayHandle_57
+    role: idrepo
+    restMethod: get
+    inputTemplate: idRepository/RetrieveIdentityByUin/retrieveIdentityByUin
+    outputTemplate: idRepository/RetrieveIdentityByUin/retrieveIdentityByHandleResult
+    input: '{
+      "id": "$ID:AddIdentity_array_handle_noValueTagged_smoke_Pos_HANDLE2$"
+    }'
+    output: '{
+      "uin": "$ID:AddIdentity_array_handle_noValueTagged_smoke_Pos_UIN$"
+    }'

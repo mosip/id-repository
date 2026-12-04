@@ -76,6 +76,10 @@ public class IdRepositoryBootApplication {
 		SpringApplication application = new SpringApplication(new DefaultResourceLoader(classLoader),
 				IdRepositoryBootApplication.class);
 		application.setDefaultProperties(Map.of("spring.cloud.bootstrap.enabled", "false"));
-		application.run(args);
+		try {
+			application.run(args);
+		} catch (RuntimeException | Error startupFailure) {
+			System.exit(1);
+		}
 	}
 }
