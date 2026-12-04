@@ -99,17 +99,22 @@ needed. The local stack supplies mock authentication through WireMock.
 
 ## Get the source
 
-1. Clone the `develop` branch, where MOSIP integrates ongoing work. See the
+1. MOSIP integrates ongoing work in `develop`. See the
    [MOSIP Branching Strategy](https://github.com/mosip/mosip/wiki/Branching-Strategy)
    for when to use a feature or release branch.
 
    ```bash
-   git clone --branch develop https://github.com/mosip/id-repository.git
+   git clone --branch IDREPO-1583-consolidate-idrepo-services https://github.com/mosip/id-repository.git
    cd id-repository
    ```
 
-   If you already cloned the repository, run `git switch develop` from the
-   repository root.
+   If you already cloned the repository, run these commands from the
+   repository root:
+
+   ```bash
+   git fetch origin
+   git switch IDREPO-1583-consolidate-idrepo-services
+   ```
 
 2. Enter the local setup directory. Unless a step says otherwise, run later
    commands from this directory.
@@ -718,6 +723,17 @@ startup.
 `run-idrepo-local.bat run`) and check `.local/logs/`. Run
 `./run-local-stack.sh status` to confirm that the dependencies are healthy.
 
+### `no main manifest attribute` when starting the JAR
+
+This can happen when a build replaces the runnable JAR while ID Repository
+is still running, or when `java -jar` is pointed at a sources or Javadoc JAR.
+
+Stop the running instance from its terminal or IDE, then run
+`./run-idrepo-local.sh run` (macOS, Linux, or Git Bash) or
+`run-idrepo-local.bat run` (Windows Command Prompt). The launcher rebuilds
+and selects the runnable JAR. Once startup completes,
+`http://localhost:8090/actuator/health` should report `UP`.
+
 ### `Port 8090 was already in use`, or the run script says port 8090 is in use
 
 **Possible cause:** Another ID Repository instance is running, often one
@@ -726,8 +742,24 @@ started from IntelliJ IDEA or VS Code, or a different application uses port
 
 **Solution:** `run-idrepo-local.sh run` / `start` (and the `.bat`
 equivalents) stop an earlier JAR started by the script. They do not stop other
-processes. If port 8090 is still taken, they print the PID and command line and
-exit without starting. Stop that process from the IDE, or:
+processes. If port 8090 is still taken, they exit without starting and print
+the PID and command line when available.
+
+If the script reports **The owning PID is unavailable**, find the process
+using the command for your platform. On Windows, run this in PowerShell
+without a `-State` filter:
+
+```powershell
+Get-NetTCPConnection -LocalPort 8090 | Select-Object -Unique OwningProcess
+```
+
+On macOS or Linux, look for the listener in the output:
+
+```bash
+lsof -nP -iTCP:8090
+```
+
+Once you have identified the process, stop it from the IDE or use its PID:
 
 ```bash
 kill <PID>                      # macOS / Linux

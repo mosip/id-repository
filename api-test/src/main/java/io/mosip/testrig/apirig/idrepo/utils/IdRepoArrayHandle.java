@@ -5,6 +5,7 @@ import java.util.Calendar;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 import org.json.JSONArray;
@@ -90,6 +91,24 @@ public class IdRepoArrayHandle {
 	}
 
 	// ===== Public Entry Points =====
+
+	/** HANDLE1..n retrieve-by-handle ids for the _oneValueTagged / _noValueTagged add cases. */
+	public static Map<String, String> arrayHandleLookupIds(String inputJson, String testCaseName,
+			String[] requiredHandleFields) {
+		if (!testCaseName.contains("_oneValueTagged") && !testCaseName.contains("_noValueTagged")) {
+			return Map.of();
+		}
+		String field = requiredHandleFields[0].trim();
+		JSONArray values = new JSONObject(inputJson).getJSONObject("request").getJSONObject("identity")
+				.getJSONArray(field);
+		Map<String, String> handles = new LinkedHashMap<>();
+		for (int i = 0; i < values.length(); i++) {
+			// Server default postfix "@<field>" (mosip.identity.fieldid.handle-postfix.mapping unset).
+			handles.put("HANDLE" + (i + 1),
+					values.getJSONObject(i).getString("value").trim().toLowerCase(Locale.ROOT) + "@" + field);
+		}
+		return handles;
+	}
 
 	/**
 	 * Applies the AddIdentity handle scenario named in {@code testCaseName} to a rendered request.
@@ -467,10 +486,10 @@ public class IdRepoArrayHandle {
 			applyMultipleHandlesWithoutValue(handleArray);
 		} else if (testCaseName.contains("_WithMultipleEmail_And_OneEmail_As_Handle")
 		        && handle.equals(IdRepoUtil.resolveEmailFieldName())) {
-		    applyMultipleEmailOneHandle(handleArray);
+		    applyTwoHandleValues(handleArray, handle, true);
 		} else if (testCaseName.contains("_WithMultipleEmailWithoutHandle")
 		        && handle.equals(IdRepoUtil.resolveEmailFieldName())) {
-		    applyMultipleEmailWithoutHandle(handleArray);
+		    applyTwoHandleValues(handleArray, handle, false);
 		} else if (testCaseName.contains("_SelectedHandlesOrderVariation")
 		        && handle.equals(IdRepoUtil.resolveEmailFieldName())) {
 		    applySelectedHandlesOrderVariation(handleArray);
@@ -494,6 +513,10 @@ public class IdRepoArrayHandle {
 			applyFunctionalIdsAndPhoneWithoutTags(handleArray);
 		} else if (testCaseName.contains("_withfunctionalIds") && isArrayHandle(handle)) {
 			applyFunctionalIds(handleArray);
+		} else if (testCaseName.contains("_oneValueTagged") && isArrayHandle(handle)) {
+			applyTwoHandleValues(handleArray, handle, true);
+		} else if (testCaseName.contains("_noValueTagged") && isArrayHandle(handle)) {
+			applyTwoHandleValues(handleArray, handle, false);
 		} else if (testCaseName.contains("_removeexceptfirsthandle")) {
 			applyRemoveExceptFirstHandle(identity, selectedHandles, handle);
 		} else if (testCaseName.contains("_withinvaliddemofield_inupdate")) {
@@ -563,10 +586,10 @@ public class IdRepoArrayHandle {
 			applyWithARandomNonHandleAttr(identity, selectedHandles);
 		} else if (testCaseName.contains("_WithMultipleEmail_And_OneEmail_As_Handle")
 		        && handle.equals(IdRepoUtil.resolveEmailFieldName())) {
-		    applyMultipleEmailOneHandle(handleArray);
+		    applyTwoHandleValues(handleArray, handle, true);
 		} else if (testCaseName.contains("_WithMultipleEmailWithoutHandle")
 		        && handle.equals(IdRepoUtil.resolveEmailFieldName())) {
-		    applyMultipleEmailWithoutHandle(handleArray);
+		    applyTwoHandleValues(handleArray, handle, false);
 		} else if (testCaseName.contains("_WithMultipleEmailHandlesTagged")
 		        && handle.equals(IdRepoUtil.resolveEmailFieldName())) {
 		    applyMultipleEmailHandlesTagged(handleArray);
@@ -936,18 +959,18 @@ public class IdRepoArrayHandle {
 		}
 	}
 	
-	/** {@code _WithMultipleEmail_And_OneEmail_As_Handle}: one email tagged {@code handle} plus one untagged email. */
-	private static void applyMultipleEmailOneHandle(JSONArray handleArray) {
-	    while (handleArray.length() > 0) {
-	        handleArray.remove(0);
-	    }
-	    JSONObject handleEmail = new JSONObject();
-	    handleEmail.put("value", "handle_" + BaseTestCase.generateRandomNumberString(6) + "@mail.com");
-	    handleEmail.put("tags", new JSONArray().put("handle"));
-	    JSONObject normalEmail = new JSONObject();
-	    normalEmail.put("value", "notification_" + BaseTestCase.generateRandomNumberString(6) + "@mail.com");
-	    handleArray.put(handleEmail);
-	    handleArray.put(normalEmail);
+	/** Replaces the array with two schema-valid values; tags only the first {@code handle} when {@code tagFirst}. */
+	private static void applyTwoHandleValues(JSONArray handleArray, String handle, boolean tagFirst) {
+		while (handleArray.length() > 0) {
+			handleArray.remove(0);
+		}
+
+		JSONObject first = new JSONObject().put("value", IdRepoUtil.schemaHandleValue(handle));
+		if (tagFirst) {
+			first.put("tags", new JSONArray().put("handle"));
+		}
+		handleArray.put(first);
+		handleArray.put(new JSONObject().put("value", IdRepoUtil.schemaHandleValue(handle)));
 	}
 	
 	/** {@code _SelectedHandlesOrderVariation}: tags every email entry {@code [notification, handle]} (reversed order). */
@@ -1008,19 +1031,6 @@ public class IdRepoArrayHandle {
 	    handleArray.put(email1);
 	    handleArray.put(email2);
 	    handleArray.put(email3);
-	}
-	
-	/** {@code _WithMultipleEmailWithoutHandle}: two unique emails with no tags. */
-	private static void applyMultipleEmailWithoutHandle(JSONArray handleArray) {
-		while (handleArray.length() > 0) {
-			handleArray.remove(0);
-		}
-		JSONObject email1 = new JSONObject();
-		email1.put("value", "email01_" + BaseTestCase.generateRandomNumberString(6) + "@mosip.net");
-		JSONObject email2 = new JSONObject();
-		email2.put("value", "email02_" + BaseTestCase.generateRandomNumberString(6) + "@mosip.net");
-		handleArray.put(email1);
-		handleArray.put(email2);
 	}
 	
 	/** {@code _WithMultipleEmailHandlesTagged}: two unique emails, both tagged {@code handle}. */
