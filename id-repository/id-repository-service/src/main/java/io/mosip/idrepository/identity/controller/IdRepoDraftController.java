@@ -58,6 +58,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
 
 import static io.mosip.idrepository.core.constant.IdRepoConstants.FACE_EXTRACTION_FORMAT;
@@ -203,19 +204,28 @@ public class IdRepoDraftController {
 	 */
 	public ResponseEntity<IdResponseDTO> updateDraft(@PathVariable String registrationId, @RequestBody IdRequestDTO request,
 			@Parameter(hidden = true) Errors errors) throws IdRepoAppException {
+		long startNanos = System.nanoTime();
+		long validatedNanos = startNanos;
+		long serviceEndNanos = 0L;
 		try {
 			request.getRequest().setRegistrationId(registrationId);
 			validator.validateRequest(request.getRequest(), errors, "update");
 			DataValidationUtil.validate(errors);
-			return new ResponseEntity<>(draftService.updateDraft(registrationId, request), HttpStatus.OK);
+			validatedNanos = System.nanoTime();
+			IdResponseDTO response = draftService.updateDraft(registrationId, request);
+			serviceEndNanos = System.nanoTime();
+			return new ResponseEntity<>(response, HttpStatus.OK);
 		} catch (IdRepoAppException e) {
 			auditHelper.auditError(AuditModules.ID_REPO_CORE_SERVICE, AuditEvents.UPDATE_DRAFT_REQUEST_RESPONSE,
 					registrationId, IdType.ID, e);
 			mosipLogger.error(IdRepoSecurityManager.getUser(), ID_REPO_DRAFT_CONTROLLER, "updateDraft", e.getMessage());
 			throw new IdRepoAppException(e.getErrorCode(), e.getErrorText(), e);
 		} finally {
+			long auditStartNanos = System.nanoTime();
 			auditHelper.audit(AuditModules.ID_REPO_CORE_SERVICE, AuditEvents.CREATE_DRAFT_REQUEST_RESPONSE,
 					registrationId, IdType.ID, "Update draft requested");
+			logUpdateDraftTiming("updateDraft", "UPDATE_DRAFT_HTTP_TIMING", registrationId, startNanos,
+					validatedNanos, serviceEndNanos, auditStartNanos);
 		}
 	}
 
@@ -591,6 +601,9 @@ public class IdRepoDraftController {
 			@Parameter(description = "Registration ID of the draft.")
 			@PathVariable String registrationId,
 			@RequestBody IdRequestV2DTO request, @Parameter(hidden = true) Errors errors) throws IdRepoAppException {
+		long startNanos = System.nanoTime();
+		long validatedNanos = startNanos;
+		long serviceEndNanos = 0L;
 		try {
 			IdRequestDTO legacyRequest = request.toLegacyRequest();
 			if (legacyRequest.getRequest() == null) {
@@ -600,16 +613,41 @@ public class IdRepoDraftController {
 			validator.validateRequest(legacyRequest.getRequest(), errors, "update");
 			DataValidationUtil.validate(errors);
 			validator.validateVerificationMetadata(legacyRequest.getRequest().getVerifiedAttributesMetadata());
-			return new ResponseEntity<>(draftService.updateDraftV2(registrationId, legacyRequest), HttpStatus.OK);
+			validatedNanos = System.nanoTime();
+			IdResponseDTO response = draftService.updateDraftV2(registrationId, legacyRequest);
+			serviceEndNanos = System.nanoTime();
+			return new ResponseEntity<>(response, HttpStatus.OK);
 		} catch (IdRepoAppException e) {
 			auditHelper.auditError(AuditModules.ID_REPO_CORE_SERVICE, AuditEvents.UPDATE_DRAFT_REQUEST_RESPONSE,
 					registrationId, IdType.ID, e);
 			mosipLogger.error(IdRepoSecurityManager.getUser(), ID_REPO_DRAFT_CONTROLLER, "updateDraftV2", e.getMessage());
 			throw new IdRepoAppException(e.getErrorCode(), e.getErrorText(), e);
 		} finally {
+			long auditStartNanos = System.nanoTime();
 			auditHelper.audit(AuditModules.ID_REPO_CORE_SERVICE, AuditEvents.UPDATE_DRAFT_REQUEST_RESPONSE,
 					registrationId, IdType.ID, "Update draft v2 requested");
+			logUpdateDraftTiming("updateDraftV2", "UPDATE_DRAFT_V2_HTTP_TIMING", registrationId, startNanos,
+					validatedNanos, serviceEndNanos, auditStartNanos);
 		}
+	}
+
+	/**
+	 * Logs one INFO line per draft update: {@code serviceMs} includes transaction begin and commit,
+	 * which the service-level timing line cannot see.
+	 *
+	 * @param serviceEndNanos {@code 0} when the service call did not complete
+	 */
+	private void logUpdateDraftTiming(String method, String label, String registrationId, long startNanos,
+			long validatedNanos, long serviceEndNanos, long auditStartNanos) {
+		long endNanos = System.nanoTime();
+		boolean ok = serviceEndNanos != 0L;
+		long serviceMs = TimeUnit.NANOSECONDS.toMillis((ok ? serviceEndNanos : auditStartNanos) - validatedNanos);
+		mosipLogger.info(IdRepoSecurityManager.getUser(), ID_REPO_DRAFT_CONTROLLER, method,
+				label + " regId=" + registrationId + " outcome=" + (ok ? "OK" : "FAILED")
+						+ " validateMs=" + TimeUnit.NANOSECONDS.toMillis(validatedNanos - startNanos)
+						+ " serviceMs=" + serviceMs
+						+ " auditMs=" + TimeUnit.NANOSECONDS.toMillis(endNanos - auditStartNanos)
+						+ " totalMs=" + TimeUnit.NANOSECONDS.toMillis(endNanos - startNanos));
 	}
 
 	/**

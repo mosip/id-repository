@@ -9,11 +9,13 @@ import java.util.*;
 import java.util.Map.Entry;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
+import java.util.concurrent.Executor;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
+import io.mosip.idrepository.config.IdRepoIoExecutor;
 import io.mosip.idrepository.core.constant.*;
 import jakarta.annotation.Resource;
 
@@ -49,6 +51,7 @@ import org.skyscreamer.jsonassert.JSONCompare;
 import org.skyscreamer.jsonassert.JSONCompareMode;
 import org.skyscreamer.jsonassert.JSONCompareResult;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.context.annotation.Primary;
@@ -228,6 +231,11 @@ public class IdRepoServiceImpl implements IdRepoService<IdRequestDTO, Uin> {
 	/** Reads and writes encrypted biometric and document files. */
 	@Autowired
 	protected ObjectStoreHelper objectStoreHelper;
+
+	/** Runs parallel object-store document writes. */
+	@Autowired(required = false)
+	@Qualifier("idRepoIoExecutor")
+	private Executor ioExecutor;
 
 	/** Supplies the dummy online-verification partner id used for new credential requests. */
 	@Autowired
@@ -483,12 +491,26 @@ public class IdRepoServiceImpl implements IdRepoService<IdRequestDTO, Uin> {
 		if (pendingPuts.isEmpty()) {
 			return;
 		}
+		IdentityServicePerformanceLog.Steps steps = new IdentityServicePerformanceLog.Steps();
+		boolean ok = false;
+		try {
+			putPendingDocuments(uinHash, pendingPuts, useDraftObjectStore);
+			ok = true;
+		} finally {
+			steps.log(mosipLogger, ID_REPO_SERVICE_IMPL, "storePendingDocuments", "STORE_DOCUMENTS_TIMING",
+					"count=" + pendingPuts.size() + " draftStore=" + useDraftObjectStore, ok);
+		}
+	}
+
+	private void putPendingDocuments(String uinHash, List<PendingObjectStorePut> pendingPuts,
+			boolean useDraftObjectStore) {
 		if (pendingPuts.size() == 1) {
 			putPendingDocument(uinHash, pendingPuts.get(0), useDraftObjectStore);
 			return;
 		}
 		List<CompletableFuture<Void>> puts = pendingPuts.stream()
-				.map(pending -> CompletableFuture.runAsync(() -> putPendingDocument(uinHash, pending, useDraftObjectStore)))
+				.map(pending -> CompletableFuture.runAsync(() -> putPendingDocument(uinHash, pending, useDraftObjectStore),
+						IdRepoIoExecutor.orCommonPool(ioExecutor)))
 				.toList();
 		try {
 			CompletableFuture.allOf(puts.toArray(CompletableFuture[]::new)).join();

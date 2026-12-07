@@ -8,15 +8,18 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.Executor;
 import java.util.stream.Collectors;
 
 import org.json.simple.JSONObject;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Component;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 
+import io.mosip.idrepository.config.IdRepoIoExecutor;
 import io.mosip.idrepository.credential.store.constant.CredentialConstants;
 import io.mosip.idrepository.credential.store.constant.JsonConstants;
 import io.mosip.idrepository.common.constant.LoggerFileConstant;
@@ -111,6 +114,11 @@ public class IdAuthProvider extends CredentialProvider {
 	@Autowired
 	private CbeffUtil cbeffutil;
 
+	/** Runs the parallel demo and bio ZK encrypt calls. */
+	@Autowired(required = false)
+	@Qualifier("idRepoIoExecutor")
+	private Executor ioExecutor;
+
 	/**
 	 * Formats sharable identity attributes into an IDA credential JSON document.
 	 * <p>
@@ -180,7 +188,7 @@ public class IdAuthProvider extends CredentialProvider {
 						 } catch (DataEncryptionFailureException | ApiNotAccessibleException e) {
 							 throw new java.util.concurrent.CompletionException(e);
 						 }
-					 });
+					 }, IdRepoIoExecutor.orCommonPool(ioExecutor));
 			 java.util.concurrent.CompletableFuture<EncryptZkResponseDto> bioFuture =
 					 java.util.concurrent.CompletableFuture.supplyAsync(() -> {
 						 try {
@@ -189,7 +197,7 @@ public class IdAuthProvider extends CredentialProvider {
 						 } catch (DataEncryptionFailureException | ApiNotAccessibleException e) {
 							 throw new java.util.concurrent.CompletionException(e);
 						 }
-					 });
+					 }, IdRepoIoExecutor.orCommonPool(ioExecutor));
 			 try {
 				 demoEncryptZkResponseDto = demoFuture.join();
 				 bioEncryptZkResponseDto = bioFuture.join();
