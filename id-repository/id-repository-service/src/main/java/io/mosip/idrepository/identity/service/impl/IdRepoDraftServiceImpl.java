@@ -319,8 +319,11 @@ public class IdRepoDraftServiceImpl extends IdRepoServiceImpl
 	// on findByRegId(), so they remain accessible after the entity detaches.
 	//@Transactional(propagation = Propagation.NOT_SUPPORTED)
 	public IdResponseDTO updateDraft(String registrationId, IdRequestDTO request) throws IdRepoAppException {
+		IdentityServicePerformanceLog.Steps steps = new IdentityServicePerformanceLog.Steps();
+		boolean ok = false;
 		try {
 			Optional<UinDraft> uinDraft = uinDraftRepo.findByRegId(registrationId);
+			steps.step("lookup");
 			if (uinDraft.isEmpty()) {
 				idrepoDraftLogger.error(IdRepoSecurityManager.getUser(), ID_REPO_DRAFT_SERVICE_IMPL,
 						UPDATE_DRAFT, "RID NOT FOUND IN DB | regId=" + registrationId);
@@ -334,16 +337,22 @@ public class IdRepoDraftServiceImpl extends IdRepoServiceImpl
 				byte[] uinData = super.convertToBytes(request.getRequest().getIdentity());
 				draftToUpdate.setUinData(uinData);
 				draftToUpdate.setUinDataHash(securityManager.hash(uinData));
+				steps.step("merge");
 				updateDocuments(request.getRequest(), draftToUpdate);
+				steps.step("documents");
 				draftToUpdate.setUpdatedBy(IdRepoSecurityManager.getUser());
 				draftToUpdate.setUpdatedDateTime(DateUtils2.getUTCCurrentDateTime());
 			} else {
 				// Subsequent update — merge changes into existing draft data.
 				updateDemographicData(request, draftToUpdate);
+				steps.step("merge");
 				updateDocuments(request.getRequest(), draftToUpdate);
+				steps.step("documents");
 			}
 
 			uinDraftRepo.save(draftToUpdate);
+			steps.step("save");
+			ok = true;
 
 		} catch (JSONException | IOException | InvalidJsonException e) {
 			idrepoDraftLogger.error(IdRepoSecurityManager.getUser(), ID_REPO_DRAFT_SERVICE_IMPL,
@@ -353,6 +362,9 @@ public class IdRepoDraftServiceImpl extends IdRepoServiceImpl
 			idrepoDraftLogger.error(IdRepoSecurityManager.getUser(), ID_REPO_DRAFT_SERVICE_IMPL,
 					UPDATE_DRAFT, e.getMessage());
 			throw new IdRepoAppException(DATABASE_ACCESS_ERROR, e);
+		} finally {
+			steps.log(idrepoDraftLogger, ID_REPO_DRAFT_SERVICE_IMPL, UPDATE_DRAFT, "UPDATE_DRAFT_TIMING",
+					"regId=" + registrationId, ok);
 		}
 
 		return constructIdResponse(null, DRAFTED, null, null);
@@ -1165,8 +1177,11 @@ public class IdRepoDraftServiceImpl extends IdRepoServiceImpl
 	 */
 	@Override
 	public IdResponseDTO updateDraftV2(String registrationId, IdRequestDTO request) throws IdRepoAppException {
+		IdentityServicePerformanceLog.Steps steps = new IdentityServicePerformanceLog.Steps();
+		boolean ok = false;
 		try {
 			Optional<UinDraft> uinDraft = uinDraftRepo.findByRegId(registrationId);
+			steps.step("lookup");
 			if (uinDraft.isEmpty()) {
 				idrepoDraftLogger.error(IdRepoSecurityManager.getUser(), ID_REPO_DRAFT_SERVICE_IMPL,
 						UPDATE_DRAFT, "RID NOT FOUND IN DB | regId=" + registrationId);
@@ -1179,15 +1194,21 @@ public class IdRepoDraftServiceImpl extends IdRepoServiceImpl
 				byte[] uinData = super.convertToBytes(request.getRequest().getIdentity());
 				draftToUpdate.setUinData(uinData);
 				draftToUpdate.setUinDataHash(securityManager.hash(uinData));
+				steps.step("merge");
 				updateDocumentsV2(request.getRequest(), draftToUpdate);
+				steps.step("documents");
 				draftToUpdate.setUpdatedBy(IdRepoSecurityManager.getUser());
 				draftToUpdate.setUpdatedDateTime(DateUtils2.getUTCCurrentDateTime());
 			} else {
 				updateDemographicData(request, draftToUpdate);
+				steps.step("merge");
 				updateDocumentsV2(request.getRequest(), draftToUpdate);
+				steps.step("documents");
 			}
 
 			uinDraftRepo.save(draftToUpdate);
+			steps.step("save");
+			ok = true;
 		} catch (JSONException | IOException | InvalidJsonException e) {
 			idrepoDraftLogger.error(IdRepoSecurityManager.getUser(), ID_REPO_DRAFT_SERVICE_IMPL,
 					UPDATE_DRAFT, e.getMessage());
@@ -1196,6 +1217,9 @@ public class IdRepoDraftServiceImpl extends IdRepoServiceImpl
 			idrepoDraftLogger.error(IdRepoSecurityManager.getUser(), ID_REPO_DRAFT_SERVICE_IMPL,
 					UPDATE_DRAFT, e.getMessage());
 			throw new IdRepoAppException(DATABASE_ACCESS_ERROR, e);
+		} finally {
+			steps.log(idrepoDraftLogger, ID_REPO_DRAFT_SERVICE_IMPL, UPDATE_DRAFT, "UPDATE_DRAFT_V2_TIMING",
+					"regId=" + registrationId, ok);
 		}
 
 		return constructIdResponse(null, DRAFTED, null, null);

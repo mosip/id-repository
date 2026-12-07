@@ -81,6 +81,7 @@ Optional keys with Java/bootstrap defaults (also in `local-dev-setup/deps/mosip-
 * `mosip.idrepo.extract.template.*` — extract executor pool
 * `mosip.idrepo.credential.after-commit.*` — post-commit credential worker pool (keep separate from extract)
 * `mosip.idrepo.io.pool-size` / `mosip.idrepo.io.queue-capacity` — blocking I/O fan-out pool (object store puts/reads, datashare, sign, ZK encrypt); defaults 32 / 500. Keep at or above `mosip.kernel.http.selftoken.restTemplate.max-connection-per-route` (kernel default 20)
+* `mosip.kernel.http.selftoken.restTemplate.max-connection-per-route` / `total-max-connections` — HTTP pool for datashare, keymanager and partner calls; kernel defaults 20 / 100. Recommended 40 / 200 so the I/O, after-commit and request threads do not queue on connections
 * `mosip.idrepo.identity.retrieve.no-record.retry-*` — IDC-007 / NO_RECORD retries after publish
 * `mosip.idrepo.identity|vid|credential.pool.*` / `mosip.idrepo.datasource.pool.*` — Hikari budgets
 * `mosip.idrepo.audit.async-enabled` / `mosip.idrepo.websub.publish.async-enabled`

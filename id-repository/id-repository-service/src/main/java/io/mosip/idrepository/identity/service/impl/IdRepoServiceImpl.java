@@ -491,6 +491,19 @@ public class IdRepoServiceImpl implements IdRepoService<IdRequestDTO, Uin> {
 		if (pendingPuts.isEmpty()) {
 			return;
 		}
+		IdentityServicePerformanceLog.Steps steps = new IdentityServicePerformanceLog.Steps();
+		boolean ok = false;
+		try {
+			putPendingDocuments(uinHash, pendingPuts, useDraftObjectStore);
+			ok = true;
+		} finally {
+			steps.log(mosipLogger, ID_REPO_SERVICE_IMPL, "storePendingDocuments", "STORE_DOCUMENTS_TIMING",
+					"count=" + pendingPuts.size() + " draftStore=" + useDraftObjectStore, ok);
+		}
+	}
+
+	private void putPendingDocuments(String uinHash, List<PendingObjectStorePut> pendingPuts,
+			boolean useDraftObjectStore) {
 		if (pendingPuts.size() == 1) {
 			putPendingDocument(uinHash, pendingPuts.get(0), useDraftObjectStore);
 			return;
