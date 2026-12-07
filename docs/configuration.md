@@ -80,6 +80,7 @@ Optional keys with Java/bootstrap defaults (also in `local-dev-setup/deps/mosip-
 * `mosip.idrepo.bio.extraction.timeout-seconds` — wait for biometric template extract (raise under load to avoid IDS-009 → CRS-003)
 * `mosip.idrepo.extract.template.*` — extract executor pool
 * `mosip.idrepo.credential.after-commit.*` — post-commit credential worker pool (keep separate from extract)
+* `mosip.idrepo.io.pool-size` / `mosip.idrepo.io.queue-capacity` — blocking I/O fan-out pool (object store puts/reads, datashare, sign, ZK encrypt); defaults 32 / 500. Keep at or above `mosip.kernel.http.selftoken.restTemplate.max-connection-per-route` (kernel default 20)
 * `mosip.idrepo.identity.retrieve.no-record.retry-*` — IDC-007 / NO_RECORD retries after publish
 * `mosip.idrepo.identity|vid|credential.pool.*` / `mosip.idrepo.datasource.pool.*` — Hikari budgets
 * `mosip.idrepo.audit.async-enabled` / `mosip.idrepo.websub.publish.async-enabled`

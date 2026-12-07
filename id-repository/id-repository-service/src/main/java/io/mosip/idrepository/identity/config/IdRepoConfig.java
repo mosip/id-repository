@@ -4,6 +4,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Executor;
+import java.util.concurrent.ThreadPoolExecutor;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -26,6 +27,7 @@ import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
 import org.springframework.scheduling.config.ScheduledTaskRegistrar;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 
+import io.mosip.idrepository.config.IdRepoIoExecutor;
 import io.mosip.idrepository.core.bootstrap.ContextClassLoaderRunnable;
 import io.mosip.idrepository.core.config.IdRepoDataSourceConfig;
 import io.mosip.idrepository.core.constant.IdRepoConstants;
@@ -107,6 +109,15 @@ public class IdRepoConfig extends IdRepoDataSourceConfig
 
 	/** Backing pool for {@link #credentialAfterCommitExecutor()}; retained for queue monitoring. */
 	private ThreadPoolTaskExecutor credentialAfterCommitPool;
+
+	@Value("${" + IdRepoConstants.IO_EXECUTOR_POOL_SIZE + ":32}")
+	private int ioPoolSize;
+
+	@Value("${" + IdRepoConstants.IO_EXECUTOR_QUEUE_CAPACITY + ":500}")
+	private int ioQueueCapacity;
+
+	/** Backing pool for {@link #idRepoIoExecutor()}; retained for queue monitoring. */
+	private ThreadPoolTaskExecutor ioPool;
 
 	/**
 	 * @return db
@@ -348,6 +359,9 @@ public class IdRepoConfig extends IdRepoDataSourceConfig
 				logThreadQueueDetails(credentialAfterCommitPool,
 						credentialAfterCommitPool.getThreadPoolExecutor().getQueue().size(), monitoringLog);
 			}
+			if (ioPool != null) {
+				logThreadQueueDetails(ioPool, ioPool.getThreadPoolExecutor().getQueue().size(), monitoringLog);
+			}
 		}
 	}
 
@@ -384,6 +398,27 @@ public class IdRepoConfig extends IdRepoDataSourceConfig
 	@Bean("credentialAfterCommitExecutor")
 	public DelegatingSecurityContextAsyncTaskExecutor credentialAfterCommitExecutor() {
 		return new DelegatingSecurityContextAsyncTaskExecutor(credentialAfterCommitThreadPool());
+	}
+
+	/**
+	 * Pool for blocking remote I/O fanned out with {@code CompletableFuture} (object store,
+	 * datashare, keymanager). Kept off the JVM common pool, which is sized for CPU work; a full
+	 * queue runs the task on the caller instead of rejecting it.
+	 */
+	@Bean("idRepoIoExecutor")
+	public Executor idRepoIoExecutor() {
+		ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
+		executor.setCorePoolSize(ioPoolSize);
+		executor.setMaxPoolSize(ioPoolSize);
+		executor.setQueueCapacity(ioQueueCapacity);
+		executor.setAllowCoreThreadTimeOut(true);
+		executor.setRejectedExecutionHandler(new ThreadPoolExecutor.CallerRunsPolicy());
+		executor.setThreadNamePrefix("idrepo-io-");
+		executor.setWaitForTasksToCompleteOnShutdown(true);
+		configureThreadPoolExecutor(executor);
+		executor.initialize();
+		ioPool = executor;
+		return new IdRepoIoExecutor(executor);
 	}
 
 	private ThreadPoolTaskExecutor threadPoolTaskExecutor() {

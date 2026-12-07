@@ -9,6 +9,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.Executor;
 
 import org.json.simple.JSONObject;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -19,6 +20,7 @@ import org.springframework.stereotype.Component;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 
+import io.mosip.idrepository.config.IdRepoIoExecutor;
 import io.mosip.idrepository.credential.store.constant.CredentialConstants;
 import io.mosip.idrepository.credential.store.constant.CredentialFormatter;
 import io.mosip.idrepository.credential.store.constant.CredentialServiceErrorCodes;
@@ -180,6 +182,11 @@ public class CredentialStoreServiceImpl implements CredentialStoreService {
 	@Autowired
 	private EncryptionUtil encryptionUtil;
 
+	/** Runs the overlapping datashare upload and sign calls. */
+	@Autowired(required = false)
+	@Qualifier("idRepoIoExecutor")
+	private Executor ioExecutor;
+
 	/**
 	 * End-to-end credential issuance for {@code POST /issue}.
 	 * <p>
@@ -285,7 +292,7 @@ public class CredentialStoreServiceImpl implements CredentialStoreService {
 							} catch (Exception e) {
 								throw new java.util.concurrent.CompletionException(e);
 							}
-						});
+						}, IdRepoIoExecutor.orCommonPool(ioExecutor));
 				java.util.concurrent.CompletableFuture<String> signFuture =
 						java.util.concurrent.CompletableFuture.supplyAsync(() -> {
 							try {
@@ -294,7 +301,7 @@ public class CredentialStoreServiceImpl implements CredentialStoreService {
 							} catch (Exception e) {
 								throw new java.util.concurrent.CompletionException(e);
 							}
-						});
+						}, IdRepoIoExecutor.orCommonPool(ioExecutor));
 				try {
 					dataShare = dataShareFuture.join();
 					signature = signFuture.join();

@@ -419,6 +419,12 @@ public class IdRepoConstants {
 	public static final String CREDENTIAL_AFTER_COMMIT_QUEUE_CAPACITY =
 			"mosip.idrepo.credential.after-commit.queue-capacity";
 
+	/** Config key: thread count of the blocking remote I/O executor ({@code idRepoIoExecutor}). */
+	public static final String IO_EXECUTOR_POOL_SIZE = "mosip.idrepo.io.pool-size";
+
+	/** Config key: queue capacity of the blocking remote I/O executor; overflow runs on the caller. */
+	public static final String IO_EXECUTOR_QUEUE_CAPACITY = "mosip.idrepo.io.queue-capacity";
+
 	/** Config key: async thread-pool monitor interval in milliseconds. */
 	public static final String MONITOR_THREAD_QUEUE_IN_MS = "mosip.idrepo.monitor-thread-queue-in-ms";
 

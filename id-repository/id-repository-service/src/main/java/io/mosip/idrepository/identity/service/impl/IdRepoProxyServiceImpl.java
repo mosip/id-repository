@@ -15,12 +15,14 @@ import java.util.Map.Entry;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Executor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.stream.Collectors;
 
 import jakarta.annotation.Resource;
 
+import io.mosip.idrepository.config.IdRepoIoExecutor;
 import io.mosip.idrepository.core.constant.*;
 import io.mosip.idrepository.core.dto.*;
 import io.mosip.idrepository.core.entity.Handle;
@@ -32,6 +34,7 @@ import io.mosip.kernel.core.websub.model.Type;
 import org.apache.commons.lang3.StringUtils;
 import org.hibernate.exception.JDBCConnectionException;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.core.env.Environment;
@@ -93,6 +96,11 @@ public class IdRepoProxyServiceImpl implements IdRepoService<IdRequestDTO, IdRes
 	@Autowired
 	/** Reads encrypted biometric and document files, and extracted templates, from the object store. */
 	private ObjectStoreHelper objectStoreHelper;
+
+	/** Runs parallel object-store document reads. */
+	@Autowired(required = false)
+	@Qualifier("idRepoIoExecutor")
+	private Executor ioExecutor;
 
 	/** Converts identity JSON bytes into objects for the response. */
 	@Autowired
@@ -383,10 +391,12 @@ public class IdRepoProxyServiceImpl implements IdRepoService<IdRequestDTO, IdRes
 			List<UinBiometric> bios = new ArrayList<>(uinObject.getBiometrics());
 			List<UinDocument> demos = new ArrayList<>(uinObject.getDocuments());
 			String objectUinHash = uinObject.getUinHash().split("_")[1];
-			CompletableFuture<List<DocumentsDTO>> bioFuture = CompletableFuture
-					.supplyAsync(() -> loadBiometricFiles(objectUinHash, bios, extractionFormats));
-			CompletableFuture<List<DocumentsDTO>> demoFuture = CompletableFuture
-					.supplyAsync(() -> loadDemographicFiles(objectUinHash, demos));
+			CompletableFuture<List<DocumentsDTO>> bioFuture = CompletableFuture.supplyAsync(
+					() -> loadBiometricFiles(objectUinHash, bios, extractionFormats),
+					IdRepoIoExecutor.orCommonPool(ioExecutor));
+			// Demo loading fans out per document; it must not itself run inside an I/O task.
+			CompletableFuture<List<DocumentsDTO>> demoFuture = supplyOnCallerThread(
+					() -> loadDemographicFiles(objectUinHash, demos));
 			try {
 				documents.addAll(bioFuture.join());
 				documents.addAll(demoFuture.join());
@@ -506,7 +516,8 @@ public class IdRepoProxyServiceImpl implements IdRepoService<IdRequestDTO, IdRes
 			return documents;
 		}
 		List<CompletableFuture<DocumentsDTO>> futures = demoDocs.stream()
-				.map(demo -> CompletableFuture.supplyAsync(() -> loadDemographicFile(uinHash, demo)))
+				.map(demo -> CompletableFuture.supplyAsync(() -> loadDemographicFile(uinHash, demo),
+						IdRepoIoExecutor.orCommonPool(ioExecutor)))
 				.toList();
 		for (CompletableFuture<DocumentsDTO> future : futures) {
 			try {
@@ -516,6 +527,14 @@ public class IdRepoProxyServiceImpl implements IdRepoService<IdRequestDTO, IdRes
 			}
 		}
 		return documents;
+	}
+
+	private static <T> CompletableFuture<T> supplyOnCallerThread(java.util.function.Supplier<T> supplier) {
+		try {
+			return CompletableFuture.completedFuture(supplier.get());
+		} catch (RuntimeException e) {
+			return CompletableFuture.failedFuture(e);
+		}
 	}
 
 	/**
