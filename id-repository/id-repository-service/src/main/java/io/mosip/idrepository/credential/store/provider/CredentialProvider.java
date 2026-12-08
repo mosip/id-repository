@@ -28,6 +28,10 @@ import java.util.Map.Entry;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Executor;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -69,6 +73,7 @@ import io.mosip.idrepository.credential.store.util.EncryptionUtil;
 import io.mosip.idrepository.credential.store.util.JsonUtil;
 import io.mosip.idrepository.credential.store.util.Utilities;
 import io.mosip.idrepository.credential.store.util.VIDUtil;
+import io.mosip.idrepository.config.IdRepoIoExecutor;
 import io.mosip.idrepository.core.constant.IdRepoConstants;
 import io.mosip.idrepository.core.builder.IdentityIssuanceProfileBuilder;
 import io.mosip.idrepository.core.dto.CredentialServiceRequestDto;
@@ -116,6 +121,14 @@ public class CredentialProvider {
 	/** Encrypts sharable attribute values with partner PIN when policy requires encryption. */
 	@Autowired
 	private EncryptionUtil encryptionUtil;
+
+	/**
+	 * Bounded I/O pool for parallel per-attribute PIN encrypt (independent keymanager RTTs).
+	 * Falls back to the common pool when the bean is absent ({@link IdRepoIoExecutor#orCommonPool}).
+	 */
+	@Autowired(required = false)
+	@Qualifier("idRepoIoExecutor")
+	private Executor ioExecutor;
 
 	/** Generates credential identifiers and shared credential-store helpers. */
 	@Autowired
@@ -220,29 +233,19 @@ public class CredentialProvider {
 			Map<String, Object> formattedMap = new HashMap<>();
 			formattedMap.put(JsonConstants.ID, credentialServiceRequestDto.getId());
 
+			Map<String, String> plainForEncrypt = new HashMap<>();
 			for (Map.Entry<AllowedKycDto, Object> entry : sharableAttributeMap.entrySet()) {
 				AllowedKycDto allowedKycDto = entry.getKey();
 				String attributeName = allowedKycDto.getAttributeName();
 				Object value = entry.getValue();
-				String valueStr = null;
-				if (value instanceof String) {
-					valueStr = value.toString();
-				} else {
-					valueStr = mapper.writeValueAsString(value);
-				}
+				String valueStr = value instanceof String ? value.toString() : mapper.writeValueAsString(value);
 				formattedMap.put(attributeName, valueStr);
-				if (allowedKycDto.isEncrypted() || credentialServiceRequestDto.isEncrypt()) {
-					if (!valueStr.isEmpty()) {
-						String encryptedValue = encryptionUtil.encryptDataWithPin(attributeName, valueStr, pin,
-								requestId);
-						formattedMap.put(attributeName, encryptedValue);
-						protectedAttributes.add(attributeName);
-					}
-				} else {
-					formattedMap.put(attributeName, valueStr);
+				if ((allowedKycDto.isEncrypted() || credentialServiceRequestDto.isEncrypt()) && !valueStr.isEmpty()) {
+					plainForEncrypt.put(attributeName, valueStr);
+					protectedAttributes.add(attributeName);
 				}
-
 			}
+			encryptAttributesWithPinParallel(plainForEncrypt, pin, requestId, formattedMap);
 			String credentialId = utilities.generateId();
 
 			DateTimeFormatter format = DateTimeFormatter.ofPattern(EnvUtil.getDateTimePattern());
@@ -278,9 +281,19 @@ public class CredentialProvider {
 	/**
 	 * Resolves demographic and biometric sharable attributes from identity and partner policy.
 	 * <p>
-	 * Intersects PMS policy with optional caller-requested attributes, applies masking and
-	 * MVEL formatting, resolves VID when configured, and extracts CBEFF subsets (including
-	 * best-two-fingers and JPEG face conversion).
+	 * Attribute selection is fail-closed against the PMS allowlist:
+	 * </p>
+	 * <ul>
+	 * <li>When the caller supplies {@code sharableAttributes}, only names present in the
+	 * policy are kept (intersection). An empty policy never expands to the full request set.</li>
+	 * <li>Name aliases ({@code name}/{@code fullName}) are added only when the policy already
+	 * allows a name attribute.</li>
+	 * <li>Photo aliases are added only when the policy already allows a photo attribute —
+	 * requesting {@code photo} alone does not authorize biometric face share.</li>
+	 * </ul>
+	 * <p>
+	 * After selection, applies masking and MVEL formatting, resolves VID when configured,
+	 * and extracts CBEFF subsets (including best-two-fingers and JPEG face conversion).
 	 * </p>
 	 *
 	 * @param idResponseDto                 decrypted identity response from ID Repository
@@ -309,29 +322,32 @@ public class CredentialProvider {
 			List<String> userRequestedAttributes = credentialServiceRequestDto.getSharableAttributes();
 			Map<String, Object> additionalData = credentialServiceRequestDto.getAdditionalData();
 			if (userRequestedAttributes != null && !userRequestedAttributes.isEmpty()) {
-				if ((sharableAttributeList == null || sharableAttributeList.isEmpty())) {
-					sharableAttributeList = userRequestedAttributes.stream().map(this::createAllowedKycDto)
-							.collect(Collectors.toList());
+				/*
+				 * Fail-closed intersection with the partner policy allowlist:
+				 * - empty policy → share nothing (do not trust request attributes alone)
+				 * - otherwise keep policy entries whose names the caller requested
+				 * - name/photo aliases only when policy already allows that attribute class
+				 */
+				if (sharableAttributeFromPolicy.isEmpty()) {
+					sharableAttributeList = new ArrayList<>();
 				} else {
 					List<AllowedKycDto> userSharableAttributeList = userRequestedAttributes.stream()
 							.map(this::createAllowedKycDto).collect(Collectors.toList());
-					//Filter sharable attributes from policy with user requested attributes
 					sharableAttributeList = sharableAttributeList.stream()
 							.filter(attrib -> userRequestedAttributes.contains(attrib.getAttributeName()))
 							.collect(Collectors.toCollection(ArrayList<AllowedKycDto>::new));
 					final List<AllowedKycDto> sharableAttributeListRef = sharableAttributeList;
 					List<AllowedKycDto> intermediateList = userSharableAttributeList.stream().filter(attrib -> {
-								//Check if name attribute and it is equals to 'name' of 'fullName' and if it is present in the sharable attributes from policy
-								return (isNameAttribute(attrib.getAttributeName())
+								boolean nameAllowed = isNameAttribute(attrib.getAttributeName())
 										&& sharableAttributeFromPolicy.stream()
-										.anyMatch(sharableAttrib -> isNameAttribute(sharableAttrib.getAttributeName())))
-										//Check if photo attribute
-										|| isPhotoAttribute(attrib.getAttributeName());
+										.anyMatch(sharableAttrib -> isNameAttribute(sharableAttrib.getAttributeName()));
+								boolean photoAllowed = isPhotoAttribute(attrib.getAttributeName())
+										&& sharableAttributeFromPolicy.stream()
+										.anyMatch(sharableAttrib -> isPhotoAttribute(sharableAttrib.getAttributeName()));
+								return nameAllowed || photoAllowed;
 							})
-							// Checks if the attribute is already in the sharable attributes list
 							.filter(attrib -> sharableAttributeListRef.stream().noneMatch(sharableAttrib -> attrib.getAttributeName().equals(sharableAttrib.getAttributeName())))
 							.map(dto -> {
-								// if the attribute is present in the policy taking that instead of creating one.
 								Optional<AllowedKycDto> dtoFromPolicy =
 										sharableAttributeFromPolicy.stream().filter(dto2 -> dto2.getAttributeName().equals(dto.getAttributeName())).findAny();
 								return dtoFromPolicy.orElse(dto);
@@ -484,12 +500,82 @@ public class CredentialProvider {
 		return isAttributeInProperty(attrName, CREDENTIAL_ADDRESS_ATTRIBUTE_NAMES, FULLADDRESS);
 	}
 	
+	/**
+	 * PIN-encrypts many attributes concurrently (one keymanager RTT each) and writes ciphertext
+	 * into {@code formattedMap}. Single-attribute calls stay synchronous to avoid pool overhead.
+	 *
+	 * @param plainForEncrypt attribute name → plaintext JSON/string to encrypt
+	 * @param pin             partner encryption PIN
+	 * @param requestId       credential request id (logging / KM correlation)
+	 * @param formattedMap    output map updated in place with ciphertext
+	 * @throws ApiNotAccessibleException      when keymanager is unreachable
+	 * @throws DataEncryptionFailureException when PIN encrypt fails
+	 */
+	protected void encryptAttributesWithPinParallel(Map<String, String> plainForEncrypt, String pin, String requestId,
+			Map<String, Object> formattedMap) throws ApiNotAccessibleException, DataEncryptionFailureException {
+		if (plainForEncrypt == null || plainForEncrypt.isEmpty()) {
+			return;
+		}
+		if (plainForEncrypt.size() == 1) {
+			Map.Entry<String, String> only = plainForEncrypt.entrySet().iterator().next();
+			formattedMap.put(only.getKey(),
+					encryptionUtil.encryptDataWithPin(only.getKey(), only.getValue(), pin, requestId));
+			return;
+		}
+		Executor executor = IdRepoIoExecutor.orCommonPool(ioExecutor);
+		Map<String, String> encrypted = new ConcurrentHashMap<>(plainForEncrypt.size());
+		List<CompletableFuture<Void>> futures = new ArrayList<>(plainForEncrypt.size());
+		for (Map.Entry<String, String> entry : plainForEncrypt.entrySet()) {
+			String attributeName = entry.getKey();
+			String valueStr = entry.getValue();
+			futures.add(CompletableFuture.runAsync(() -> {
+				try {
+					encrypted.put(attributeName,
+							encryptionUtil.encryptDataWithPin(attributeName, valueStr, pin, requestId));
+				} catch (ApiNotAccessibleException | DataEncryptionFailureException e) {
+					throw new CompletionException(e);
+				}
+			}, executor));
+		}
+		try {
+			CompletableFuture.allOf(futures.toArray(CompletableFuture[]::new)).join();
+		} catch (CompletionException e) {
+			Throwable cause = e.getCause() != null ? e.getCause() : e;
+			if (cause instanceof ApiNotAccessibleException api) {
+				throw api;
+			}
+			if (cause instanceof DataEncryptionFailureException de) {
+				throw de;
+			}
+			throw new DataEncryptionFailureException(cause);
+		}
+		formattedMap.putAll(encrypted);
+	}
+
+	/**
+	 * @param attrName identity / request attribute name
+	 * @return {@code true} when {@code attrName} is configured as a photo/face attribute
+	 */
 	private boolean isPhotoAttribute(String attrName) {
 		return isAttributeInProperty(attrName, CREDENTIAL_PHOTO_ATTRIBUTE_NAMES, PHOTO);
 	}
-	
+
+	/**
+	 * Case-insensitive membership check against a comma-separated config property.
+	 * <p>
+	 * Uses {@code defaultValue} when the property is absent so photo/name/address aliases
+	 * still resolve in environments that omit the optional keys.
+	 * </p>
+	 *
+	 * @param attrName     candidate attribute name from request or policy
+	 * @param propName     Spring property key listing allowed aliases
+	 * @param defaultValue fallback CSV used when {@code propName} is unset
+	 * @return {@code true} if {@code attrName} matches an entry in the property (or default)
+	 */
 	private boolean isAttributeInProperty(String attrName, String propName, String defaultValue) {
-		return Stream.of(env.getProperty(propName, "").split(","))
+		return Stream.of(env.getProperty(propName, defaultValue).split(","))
+				.map(String::trim)
+				.filter(s -> !s.isEmpty())
 				.anyMatch(attrName::equalsIgnoreCase);
 	}
 

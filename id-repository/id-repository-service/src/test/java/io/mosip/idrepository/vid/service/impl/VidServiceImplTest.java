@@ -454,6 +454,59 @@ public class VidServiceImplTest {
 		}
 	}
 
+	/**
+	 * Draft create must still reject DEACTIVATED / BLOCKED UINs (IDR-VID-004).
+	 */
+	@Test
+	public void testCreateDraftVidRejectsDeactivatedUin() throws IdRepoAppException {
+		mockDeactivatedUin();
+		VidRequestDTO request = new VidRequestDTO();
+		request.setUin("2953190571");
+		request.setVidType("Perpetual");
+		request.setVidStatus(IdRepoConstants.DRAFT_STATUS);
+		try {
+			service.generateVid(request);
+			Assertions.fail("expected INVALID_UIN for deactivated UIN on draft create");
+		} catch (IdRepoAppException e) {
+			assertEquals(IdRepoErrorConstants.INVALID_UIN.getErrorCode(), e.getErrorCode());
+		}
+	}
+
+	/**
+	 * Draft create during new registration: identity may not exist yet (NO_RECORD_FOUND).
+	 */
+	@Test
+	public void testCreateDraftVidAllowsMissingUin() throws Exception {
+		mockUinNotFound();
+		when(securityManager.hash(Mockito.any())).thenReturn("123");
+		VidPolicy policy = new VidPolicy();
+		policy.setAllowedInstances(2);
+		when(vidPolicyProvider.getPolicy(Mockito.any())).thenReturn(policy);
+		Vid vid = new Vid();
+		vid.setVid("123");
+		vid.setStatusCode(IdRepoConstants.DRAFT_STATUS);
+		when(vidRepo.findByUinHashAndStatusCodeAndVidTypeCodeAndExpiryDTimesAfter(Mockito.any(), Mockito.any(),
+				Mockito.any(), Mockito.any())).thenReturn(Collections.emptyList());
+		when(vidRepo.save(Mockito.any())).thenReturn(vid);
+		when(uinEncryptSaltRepo.retrieveSaltById(Mockito.anyInt())).thenReturn("YWJjZA==");
+		when(uinHashSaltRepo.retrieveSaltById(Mockito.anyInt())).thenReturn("YWJjZA==");
+		RestRequestDTO restReq = new RestRequestDTO();
+		when(restBuilder.buildRequest(RestServicesConstants.VID_GENERATOR_SERVICE, null, ResponseWrapper.class))
+				.thenReturn(restReq);
+		ResponseWrapper<Object> responseWrapper = new ResponseWrapper<>();
+		ObjectNode node = mapper.createObjectNode();
+		node.put("vid", "12345");
+		responseWrapper.setResponse(mapper.readValue(node.toString(), Object.class));
+		when(restHelper.requestSync(restReq)).thenReturn(responseWrapper);
+
+		VidRequestDTO request = new VidRequestDTO();
+		request.setUin("2953190571");
+		request.setVidType("Perpetual");
+		request.setVidStatus(IdRepoConstants.DRAFT_STATUS);
+		ResponseWrapper<VidResponseDTO> vidResponse = service.generateVid(request);
+		assertEquals(vid.getVid(), String.valueOf(vidResponse.getResponse().getVid()));
+	}
+
 	@Test
 	public void testCreateVidUinNotFound() throws IdRepoAppException, JsonProcessingException {
 		mockUinNotFound();

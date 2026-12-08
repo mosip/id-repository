@@ -416,9 +416,12 @@ public class IdRepoDraftServiceImpl extends IdRepoServiceImpl
 	 *         {@code DATABASE_ACCESS_ERROR} on persistence failure
 	 */
 	private IdResponseDTO publishDraftInTransaction(String regId) throws IdRepoAppException {
+		IdentityServicePerformanceLog.Steps steps = new IdentityServicePerformanceLog.Steps();
+		boolean ok = false;
 		anonymousProfileHelper.setRegId(regId);
 		try {
 			Optional<UinDraft> uinDraft = uinDraftRepo.findByRegId(regId);
+			steps.step("lookup");
 			if (uinDraft.isEmpty()) {
 				idrepoDraftLogger.error(IdRepoSecurityManager.getUser(), ID_REPO_DRAFT_SERVICE_IMPL,
 						PUBLISH_DRAFT, DRAFT_RECORD_NOT_FOUND + " | regId=" + regId);
@@ -438,32 +441,45 @@ public class IdRepoDraftServiceImpl extends IdRepoServiceImpl
 
 			IdRequestDTO idRequest = buildRequest(regId, draft);
 			validateRequest(idRequest.getRequest());
+			steps.step("validate");
 
 			String uin = decryptUin(draft.getUin(), draft.getUinHash());
+			steps.step("decryptUin");
 			String draftVid = null;
 			final Uin uinObject;
 
 			if (uinRepo.existsByUinHash(draft.getUinHash())) {
 				uinObject = super.updateIdentity(idRequest, uin);
+				steps.step("updateIdentity");
 			} else {
 				draftVid = vidDraftHelper.generateDraftVid(uin);
+				steps.step("draftVid");
 				uinObject = super.addIdentity(idRequest, uin);
+				steps.step("addIdentity");
 				vidDraftHelper.activateDraftVid(draftVid);
+				steps.step("activateVid");
 			}
 
 			anonymousProfileHelper.buildAndsaveProfile(true);
+			steps.step("anonProfile");
 			publishDocuments(draft, uinObject);
+			steps.step("documents");
 
 			// Delete through the repository: discardDraft() would add a second transactional
 			// call and a redundant SELECT before the DELETE.
 			uinDraftRepo.deleteByRegId(regId);
+			steps.step("deleteDraft");
 
+			ok = true;
 			return constructIdResponse(null, uinObject.getStatusCode(), null, draftVid);
 
 		} catch (DataAccessException | TransactionException | JDBCConnectionException e) {
 			idrepoDraftLogger.error(IdRepoSecurityManager.getUser(), ID_REPO_DRAFT_SERVICE_IMPL,
 					PUBLISH_DRAFT, e.getMessage());
 			throw new IdRepoAppException(DATABASE_ACCESS_ERROR, e);
+		} finally {
+			steps.log(idrepoDraftLogger, ID_REPO_DRAFT_SERVICE_IMPL, PUBLISH_DRAFT, "PUBLISH_DRAFT_TIMING",
+					"regId=" + regId, ok);
 		}
 	}
 

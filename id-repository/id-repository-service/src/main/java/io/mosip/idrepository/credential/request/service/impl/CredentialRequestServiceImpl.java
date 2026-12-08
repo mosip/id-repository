@@ -200,6 +200,12 @@ public class CredentialRequestServiceImpl implements CredentialRequestService {
 	 * Same as {@link #createCredentialIssuance(CredentialIssueRequest)} but persists with the given
 	 * {@code rid} as the primary key instead of generating a new ID.
 	 * </p>
+	 * <p>
+	 * Duplicate guard: if {@code rid} already exists in {@code credential_transaction}, the call
+	 * fails with {@link CredentialRequestErrorCodes#REQUEST_ID_ALREADY_EXISTS} and does not
+	 * overwrite the row, reset status to {@code NEW}, or re-issue under the same id. Use the
+	 * retrigger / reprocess APIs for intentional retry of an existing request.
+	 * </p>
 	 *
 	 * @param credentialIssueRequestDto partner issuance payload
 	 * @param rid                       pre-assigned request identifier (e.g. registration ID)
@@ -213,20 +219,30 @@ public class CredentialRequestServiceImpl implements CredentialRequestService {
 		ResponseWrapper<CredentialIssueResponse> credentialIssueResponseWrapper = new ResponseWrapper<CredentialIssueResponse>();
 		CredentialIssueResponse credentialIssueResponse = null;
 		try{
-			CredentialEntity credential=new CredentialEntity();
-			credential.setRequestId(rid);
-			credential.setRequest(mapper.writeValueAsString(credentialIssueRequestDto));
-			credential.setStatusCode(CredentialStatusCode.NEW.name());
-			credential.setCreateDateTime(DateUtils2.getUTCCurrentDateTime());
-			credential.setCreatedBy(IdRepoSecurityManager.getUser());
-			credential.setStatusComment("Request created");
-			credentialDao.save(credential);
-			credentialIssuanceProcessor.issueByRequestId(rid);
-			credentialIssueResponse = new CredentialIssueResponse();
-			credentialIssueResponse.setRequestId(rid);
-			credentialIssueResponse.setId(credentialIssueRequestDto.getId());
-			LOGGER.debug(IdRepoSecurityManager.getUser(), CREDENTIAL_SERVICE, CREATE_CREDENTIAL,
-					"ended creating credential");
+			// Reject merge/overwrite of an existing queue row (JPA save would otherwise upsert).
+			if (credentialDao.findById(rid).isPresent()) {
+				ServiceError error = new ServiceError();
+				error.setErrorCode(CredentialRequestErrorCodes.REQUEST_ID_ALREADY_EXISTS.getErrorCode());
+				error.setMessage(CredentialRequestErrorCodes.REQUEST_ID_ALREADY_EXISTS.getErrorMessage());
+				errorList.add(error);
+				LOGGER.error(IdRepoSecurityManager.getUser(), CREDENTIAL_SERVICE, CREATE_CREDENTIAL,
+						"request id already exists: " + rid);
+			} else {
+				CredentialEntity credential=new CredentialEntity();
+				credential.setRequestId(rid);
+				credential.setRequest(mapper.writeValueAsString(credentialIssueRequestDto));
+				credential.setStatusCode(CredentialStatusCode.NEW.name());
+				credential.setCreateDateTime(DateUtils2.getUTCCurrentDateTime());
+				credential.setCreatedBy(IdRepoSecurityManager.getUser());
+				credential.setStatusComment("Request created");
+				credentialDao.save(credential);
+				credentialIssuanceProcessor.issueByRequestId(rid);
+				credentialIssueResponse = new CredentialIssueResponse();
+				credentialIssueResponse.setRequestId(rid);
+				credentialIssueResponse.setId(credentialIssueRequestDto.getId());
+				LOGGER.debug(IdRepoSecurityManager.getUser(), CREDENTIAL_SERVICE, CREATE_CREDENTIAL,
+						"ended creating credential");
+			}
 		}catch(DataAccessLayerException e) {
 			auditHelper.auditError(AuditModules.ID_REPO_CREDENTIAL_REQUEST_GENERATOR,
 					AuditEvents.CREATING_CREDENTIAL_REQUEST, rid, IdType.ID, e);

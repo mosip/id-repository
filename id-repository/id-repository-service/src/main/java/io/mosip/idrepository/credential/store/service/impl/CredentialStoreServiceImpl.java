@@ -217,7 +217,7 @@ public class CredentialStoreServiceImpl implements CredentialStoreService {
 							+ ", issuer=" + credentialServiceRequestDto.getIssuer()
 							+ ", id=" + credentialServiceRequestDto.getId()
 							+ ", sharableAttributesInRequest=" + containsSharableAttributes);
-			PartnerCredentialTypePolicyDto policyDetailResponseDto = getPolicy(credentialServiceRequestDto, containsSharableAttributes);
+			PartnerCredentialTypePolicyDto policyDetailResponseDto = getPolicy(credentialServiceRequestDto);
 			LOGGER.info(IdRepoSecurityManager.getUser(), LoggerFileConstant.REQUEST_ID.toString(),
 					credentialServiceRequestDto.getRequestId(),
 					"CREDENTIAL_ISSUE policy resolved policyId="
@@ -467,29 +467,26 @@ public class CredentialStoreServiceImpl implements CredentialStoreService {
 		return credentialIssueResponseDto;
 	}
 
-	private PartnerCredentialTypePolicyDto getPolicy(CredentialServiceRequestDto credentialServiceRequestDto, boolean containsSharableAttributes)
+	/**
+	 * Resolves the partner credential-type policy from Partner Management (PMS).
+	 * <p>
+	 * Fail-closed: {@link PolicyException} from PMS is propagated. This method never
+	 * synthesizes an empty {@link PartnerCredentialTypePolicyDto}. Callers must not treat
+	 * request-side {@code sharableAttributes} as a substitute for a partner policy
+	 * (policy id, allowlist, and data-share rules).
+	 * </p>
+	 *
+	 * @param credentialServiceRequestDto issuance request providing credential type, issuer, and request id
+	 * @return partner policy for the requested credential type
+	 * @throws PolicyException            when PMS reports no/invalid policy for the issuer
+	 * @throws ApiNotAccessibleException  when the PMS API cannot be reached
+	 */
+	private PartnerCredentialTypePolicyDto getPolicy(CredentialServiceRequestDto credentialServiceRequestDto)
 			throws PolicyException, ApiNotAccessibleException {
-		try {
-			return policyUtil.getPolicyDetail(
-					credentialServiceRequestDto.getCredentialType(),
-					credentialServiceRequestDto.getIssuer(),
-					credentialServiceRequestDto.getRequestId());
-		} catch (PolicyException e) {
-			if (containsSharableAttributes) {
-				// Auth partner may not have a data-share policy. Return a dummy policy. So it
-				// will use the sharable attributes in the request
-				LOGGER.debug(
-						"Auth partner may not have a data-share policy. Returning a dummy policy. "
-						+ "Will use sharable attributes in the request");
-				return createDummyPolicyResponse();
-			} else {
-				throw e;
-			}
-		}
-	}
-
-	private PartnerCredentialTypePolicyDto createDummyPolicyResponse() {
-        return new PartnerCredentialTypePolicyDto();
+		return policyUtil.getPolicyDetail(
+				credentialServiceRequestDto.getCredentialType(),
+				credentialServiceRequestDto.getIssuer(),
+				credentialServiceRequestDto.getRequestId());
 	}
 
 	@SuppressWarnings("unchecked")

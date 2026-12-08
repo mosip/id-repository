@@ -268,17 +268,28 @@ public class VidServiceImpl implements VidService<VidRequestDTO, ResponseWrapper
      *
      * @see io.mosip.idrepository.core.spi.VidService#createVid(java.lang.Object)
      */
-    @Override
     /**
-     * Generate vid.
-     * @param vidRequest vid request
-     * @return response wrapper<vid response dto>
+     * Creates a VID for the given UIN and type.
+     * <p>
+     * When {@code vidStatus} is {@link IdRepoConstants#DRAFT_STATUS}, performs a draft create:
+     * identity may be missing (new registration), but an existing {@code DEACTIVATED} /
+     * {@code BLOCKED} UIN is rejected. Otherwise requires an {@code ACTIVATED} UIN and
+     * persists an active VID.
+     * </p>
+     *
+     * @param vidRequest UIN, vidType, and optional draft {@code vidStatus}
+     * @return response wrapper with created VID and status
+     * @throws IdRepoAppException when the UIN is ineligible, policy fails, or persistence fails
      */
+    @Override
     public ResponseWrapper<VidResponseDTO> generateVid(VidRequestDTO vidRequest) throws IdRepoAppException {
         String uin = vidRequest.getUin();
         try {
             Vid vid;
-            if (Objects.nonNull(vidRequest.getVidStatus()) && vidRequest.getVidStatus().contentEquals(DRAFT_STATUS)) {
+            boolean draft = Objects.nonNull(vidRequest.getVidStatus())
+                    && vidRequest.getVidStatus().contentEquals(DRAFT_STATUS);
+            if (draft) {
+                checkUinStatus(uin, true);
                 vid = generateVid(uin, vidRequest.getVidType(), DRAFT_STATUS);
             } else {
                 vid = generateVidWithActiveUin(uin, vidRequest.getVidType());
@@ -297,8 +308,16 @@ public class VidServiceImpl implements VidService<VidRequestDTO, ResponseWrapper
         }
     }
 
+    /**
+     * Creates an active VID only after verifying the UIN is registered/activated.
+     *
+     * @param uin     plaintext UIN
+     * @param vidType perpetual / temporary (policy key)
+     * @return persisted VID entity with active status
+     * @throws IdRepoAppException when the UIN is missing, inactive, or create fails
+     */
     private Vid generateVidWithActiveUin(String uin, String vidType) throws IdRepoAppException {
-        checkUinStatus(uin);
+        checkUinStatus(uin, false);
         return generateVid(uin, vidType, EnvUtil.getVidActiveStatus());
     }
 
@@ -385,13 +404,31 @@ public class VidServiceImpl implements VidService<VidRequestDTO, ResponseWrapper
     }
 
     /**
-     * Fetch details of the provided uin from Id Repository identity service and
-     * check if the uin is active or not. If not, Exception will be thrown.
+     * Ensures the UIN is registered/activated (identity must exist).
      *
-     * @param uin the uin
-     * @throws IdRepoAppException the id repo app exception
+     * @param uin plaintext UIN
+     * @throws IdRepoAppException if the UIN is missing, inactive, or retrieval fails
+     * @see #checkUinStatus(String, boolean)
      */
     private void checkUinStatus(String uin) throws IdRepoAppException {
+        checkUinStatus(uin, false);
+    }
+
+    /**
+     * Ensures the UIN is eligible for VID create / retrieve.
+     * <p>
+     * When the identity exists, only the configured registered status (typically
+     * {@code ACTIVATED}) is accepted — {@code DEACTIVATED} / {@code BLOCKED} (and any other
+     * non-registered status) fail with {@link IdRepoErrorConstants#INVALID_UIN}. Missing
+     * identity is allowed only when {@code allowMissingUin} is {@code true} (draft VID
+     * during new registration before publish).
+     * </p>
+     *
+     * @param uin             plaintext UIN
+     * @param allowMissingUin when {@code true}, {@code NO_RECORD_FOUND} is treated as eligible
+     * @throws IdRepoAppException if the UIN is missing (and not allowed), inactive, or retrieval fails
+     */
+    private void checkUinStatus(String uin, boolean allowMissingUin) throws IdRepoAppException {
         try {
             IdResponseDTO identityResponse = inProcessIdentityClient.retrieveIdentityByUin(uin);
             String uinStatus = identityResponse.getResponse().getStatus();
@@ -402,6 +439,11 @@ public class VidServiceImpl implements VidService<VidRequestDTO, ResponseWrapper
             }
         } catch (IdRepoAppException e) {
             if (NO_RECORD_FOUND.getErrorCode().equals(e.getErrorCode())) {
+                if (allowMissingUin) {
+                    mosipLogger.debug(IdRepoSecurityManager.getUser(), ID_REPO_VID_SERVICE, CHECK_UIN_STATUS,
+                            "UIN not yet published; allowing draft VID create");
+                    return;
+                }
                 mosipLogger.error(IdRepoSecurityManager.getUser(), ID_REPO_VID_SERVICE, CHECK_UIN_STATUS,
                         "throwing no record found");
                 throw new IdRepoAppException(NO_RECORD_FOUND);
