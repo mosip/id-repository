@@ -54,7 +54,9 @@ public class IdRepoUtil extends AdminTestUtil {
 	 * {@code mosip.idrepo.rid.validation.pattern}:
 	 * </p>
 	 * <ul>
-	 * <li>{@code \d*} — any digits, any length (e.g. {@code 23456}, {@code 234561234567890})</li>
+	 * <li>Regex {@code \d*} (write {@code \\d*} in {@code .properties} — a single
+	 * {@code \d*} is loaded as {@code d*} and rejects numeric RIDs) — any digits, any
+	 * length (e.g. {@code 23456}, {@code 234561234567890})</li>
 	 * <li>{@code [0-9]{29}} — fixed 29-digit kernel RID (e.g.
 	 * {@code 27847123456789020261208130105})</li>
 	 * <li>combined / string regex — alphanumeric allowed when configured (e.g. pattern
