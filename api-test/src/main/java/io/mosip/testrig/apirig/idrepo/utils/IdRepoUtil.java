@@ -49,29 +49,67 @@ public class IdRepoUtil extends AdminTestUtil {
 	 * placeholder can never clash with another. A uin_draft row is unique per UIN, so one
 	 * placeholder must map to one draft flow only.
 	 * <p>
-	 * Length/charset are not hard-coded here — the service accepts whatever matches
-	 * {@code mosip.idrepo.rid.validation.pattern} (default {@code \d*} = any digits).
+	 * Format here is {@code <5-digit prefix> + 10 random digits} (example:
+	 * {@code 234561234567890}). Acceptance is governed only by
+	 * {@code mosip.idrepo.rid.validation.pattern}:
 	 * </p>
+	 * <ul>
+	 * <li>{@code \d*} — any digits, any length (e.g. {@code 23456}, {@code 234561234567890})</li>
+	 * <li>{@code [0-9]{29}} — fixed 29-digit kernel RID (e.g.
+	 * {@code 27847123456789020261208130105})</li>
+	 * <li>combined / string regex — alphanumeric allowed when configured (e.g. pattern
+	 * {@code [A-Za-z0-9_-]+}, value {@code RID-23456_ab12})</li>
+	 * </ul>
 	 */
-	/** {@code $RIDEXT$}: v1 draft created by CreateDraft and consumed by ExtractBiometrics. */
+	/**
+	 * {@code $RIDEXT$}: v1 draft for ExtractBiometrics.
+	 * Example: {@code 234561234567890}.
+	 */
 	public static String genRidExt = "23456" + generateRandomNumberString(10);
-	/** {@code $RIDDEL$}: v1 draft created by CreateDraft and discarded by DeleteDraft. */
+	/**
+	 * {@code $RIDDEL$}: v1 draft discarded by DeleteDraft.
+	 * Example: {@code 234571234567890}.
+	 */
 	public static String genRidDel = "23457" + generateRandomNumberString(10);
-	/** {@code $RIDV2NEW$}: main v2 draft lifecycle chain (CreateDraftV2, GetDraftV2, PublishDraftV2). */
+	/**
+	 * {@code $RIDV2NEW$}: main v2 NEW-packet chain (Create/Get/PublishDraftV2).
+	 * Example: {@code 234581234567890}.
+	 */
 	public static String genRidV2New = "23458" + generateRandomNumberString(10);
-	/** {@code $RIDV2NEWEXPLICIT$}: v2 draft for a new identity with an explicit {@code generateUin}. */
+	/**
+	 * {@code $RIDV2NEWEXPLICIT$}: v2 NEW draft with explicit {@code generateUin=true}.
+	 * Example: {@code 234591234567890}.
+	 */
 	public static String genRidV2NewExplicit = "23459" + generateRandomNumberString(10);
-	/** {@code $RIDV2UPDATEA$}: v2 draft over an existing UIN, later updated and published. */
+	/**
+	 * {@code $RIDV2UPDATEA$}: v2 UPDATE draft over an existing UIN.
+	 * Example: {@code 234601234567890}.
+	 */
 	public static String genRidV2UpdateA = "23460" + generateRandomNumberString(10);
-	/** {@code $RIDV2FRESH$}: registration id that must never have a draft (negative cases). */
+	/**
+	 * {@code $RIDV2FRESH$}: RID that must never have a draft (negative cases).
+	 * Example: {@code 234611234567890}.
+	 */
 	public static String genRidV2Fresh = "23461" + generateRandomNumberString(10);
-	/** {@code $RIDV2LOST$}: v2 LOST-packet draft created with {@code generateUin=false}. */
+	/**
+	 * {@code $RIDV2LOST$}: v2 LOST-packet draft ({@code generateUin=false}).
+	 * Example: {@code 234621234567890}.
+	 */
 	public static String genRidV2Lost = "23462" + generateRandomNumberString(10);
-	/** {@code $RIDV2LOSTSTAMPFIRST$}: LOST draft used to test stamping before an update. */
+	/**
+	 * {@code $RIDV2LOSTSTAMPFIRST$}: LOST draft for stamp-before-update cases.
+	 * Example: {@code 456791234567890}.
+	 */
 	public static String genRidV2LostStampFirst = "45679" + generateRandomNumberString(10);
-	/** {@code $RIDV2EXT$}: v2 draft reserved for ExtractBiometricsV2, isolated from the main chain. */
+	/**
+	 * {@code $RIDV2EXT$}: v2 draft reserved for ExtractBiometricsV2.
+	 * Example: {@code 234631234567890}.
+	 */
 	public static String genRidV2Ext = "23463" + generateRandomNumberString(10);
-	/** {@code $RIDV2UPDATEB$}: second v2 draft, over a different existing UIN than {@code $RIDV2UPDATEA$}. */
+	/**
+	 * {@code $RIDV2UPDATEB$}: second v2 UPDATE draft (different UIN than A).
+	 * Example: {@code 234641234567890}.
+	 */
 	public static String genRidV2UpdateB = "23464" + generateRandomNumberString(10);
 	/**
 	 * Unique identifiers of the cases allowed to run, built by the runner from
