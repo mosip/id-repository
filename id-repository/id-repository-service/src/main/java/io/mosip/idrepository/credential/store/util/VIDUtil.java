@@ -31,6 +31,7 @@ import java.util.stream.Collectors;
  * Outbound VID service client for credential issuance when policy includes virtual ID attributes.
  * <p>
  * Retrieves existing VIDs or generates new ones via consolidated or standalone VID HTTP APIs.
+ * Log lines never include plaintext UIN — use credential {@code requestId} for correlation.
  * </p>
  *
  * @see io.mosip.idrepository.credential.store.provider.CredentialProvider
@@ -71,14 +72,16 @@ public class VIDUtil {
 	/**
 	 * Retrieves VID metadata for a UIN, optionally filtered by type and specific VID value.
 	 *
-	 * @param uin     resident UIN
-	 * @param vidType VID type from partner policy (e.g. PERPETUAL, TEMPORARY)
-	 * @param vid     specific VID to match, or {@code null} to pick latest by expiry
+	 * @param uin       resident UIN (never written to logs)
+	 * @param vidType   VID type from partner policy (e.g. PERPETUAL, TEMPORARY)
+	 * @param vid       specific VID to match, or {@code null} to pick latest by expiry
+	 * @param requestId credential request id used as the log correlation id
 	 * @return matching {@link VidInfoDTO} or {@code null} when none exists
 	 * @throws ApiNotAccessibleException if VID service HTTP call fails
 	 * @throws IdRepoException           for other integration errors
 	 */
-	public VidInfoDTO getVIDData(String uin, String vidType, String vid) throws ApiNotAccessibleException, IdRepoException {
+	public VidInfoDTO getVIDData(String uin, String vidType, String vid, String requestId)
+			throws ApiNotAccessibleException, IdRepoException {
 		List<String> pathVariables = new ArrayList<>();
 		pathVariables.add(uin);
 		ResponseWrapper<List<VidInfoDTO>> response = null;
@@ -109,8 +112,10 @@ public class VIDUtil {
 				}
 			}
 		} catch (Exception e) {
-			LOGGER.error(IdRepoSecurityManager.getUser(), LoggerFileConstant.REQUEST_ID.toString(), uin,
-					ExceptionUtils.getStackTrace(e));
+			LOGGER.error(IdRepoSecurityManager.getUser(), LoggerFileConstant.REQUEST_ID.toString(),
+					safeRequestId(requestId),
+					"getVIDData failed vidType=" + vidType + " uin=<redacted> "
+							+ ExceptionUtils.getStackTrace(e));
 			if (e.getCause() instanceof HttpClientErrorException) {
 				HttpClientErrorException httpClientException = (HttpClientErrorException) e.getCause();
 				throw new ApiNotAccessibleException(httpClientException.getResponseBodyAsString());
@@ -127,13 +132,15 @@ public class VIDUtil {
 	/**
 	 * Generates a new VID for the given UIN and type.
 	 *
-	 * @param uin     resident UIN
-	 * @param vidType VID type from partner policy
+	 * @param uin       resident UIN (never written to logs)
+	 * @param vidType   VID type from partner policy
+	 * @param requestId credential request id used as the log correlation id
 	 * @return newly created VID response
 	 * @throws ApiNotAccessibleException if VID service HTTP call fails
 	 * @throws IdRepoException           for other integration errors
 	 */
-	public VidResponseDTO generateVID(String uin, String vidType) throws ApiNotAccessibleException, IdRepoException {
+	public VidResponseDTO generateVID(String uin, String vidType, String requestId)
+			throws ApiNotAccessibleException, IdRepoException {
 		VidRequestDTO vidRequestDTO = new VidRequestDTO();
 		vidRequestDTO.setUin(uin);
 		vidRequestDTO.setVidType(vidType);
@@ -153,8 +160,10 @@ public class VIDUtil {
 			vidResponseDTO = mapper.readValue(mapper.writeValueAsString(vidResponseDTOResponseWrapper.getResponse()),
 					VidResponseDTO.class);
 		} catch (Exception e) {
-			LOGGER.error(IdRepoSecurityManager.getUser(), LoggerFileConstant.REQUEST_ID.toString(), uin,
-					ExceptionUtils.getStackTrace(e));
+			LOGGER.error(IdRepoSecurityManager.getUser(), LoggerFileConstant.REQUEST_ID.toString(),
+					safeRequestId(requestId),
+					"generateVID failed vidType=" + vidType + " uin=<redacted> "
+							+ ExceptionUtils.getStackTrace(e));
 			if (e.getCause() instanceof HttpClientErrorException) {
 				HttpClientErrorException httpClientException = (HttpClientErrorException) e.getCause();
 				throw new ApiNotAccessibleException(httpClientException.getResponseBodyAsString());
@@ -166,5 +175,9 @@ public class VIDUtil {
 			}
 		}
 		return vidResponseDTO;
+	}
+
+	private static String safeRequestId(String requestId) {
+		return requestId != null && !requestId.isBlank() ? requestId : "n/a";
 	}
 }
