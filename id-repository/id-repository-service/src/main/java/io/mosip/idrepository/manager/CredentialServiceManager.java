@@ -156,11 +156,12 @@ public class CredentialServiceManager {
 	private InProcessVidClient inProcessVidClient;
 
 	/**
-	 * Security-context executor for parallel partner credential issuance. Optional for unit tests.
+	 * Dedicated issuance executor for parallel partner credential work. Kept off the biometric
+	 * extraction pool. Optional for unit tests.
 	 */
 	@Autowired(required = false)
-	@Qualifier("withSecurityContext")
-	private Executor securityContextExecutor;
+	@Qualifier("credentialIssuanceExecutor")
+	private Executor credentialIssuanceExecutor;
 
 	
 	@Value("${" + SKIP_REQUESTING_EXISTING_CREDENTIALS_FOR_PARTNERS + ":"
@@ -529,7 +530,7 @@ public class CredentialServiceManager {
 	/**
 	 * Sends a batch of credential issue requests to credreq service.
 	 * <p>
-	 * When more than one request is present and {@code withSecurityContext} is available,
+	 * When more than one request is present and {@code credentialIssuanceExecutor} is available,
 	 * partners are issued in parallel (shared {@link CredentialPipelineContext} identity cache),
 	 * then status callbacks run serially on the caller thread. HTTP still waits until all finish.
 	 * </p>
@@ -544,7 +545,7 @@ public class CredentialServiceManager {
 			return;
 		}
 		String eventTypeDisplayName = isUpdate ? "Update ID" : "Create ID";
-		if (eventRequestsList.size() == 1 || securityContextExecutor == null) {
+		if (eventRequestsList.size() == 1 || credentialIssuanceExecutor == null) {
 			eventRequestsList.forEach(reqDto -> notifySinglePartner(reqDto, eventTypeDisplayName,
 					credentialRequestResponseConsumer));
 			return;
@@ -554,7 +555,7 @@ public class CredentialServiceManager {
 		for (CredentialIssueRequestDto reqDto : eventRequestsList) {
 			futures.add(CompletableFuture.supplyAsync(
 					() -> issuePartnerOnWorker(reqDto, eventTypeDisplayName, pipelineState),
-					securityContextExecutor));
+					credentialIssuanceExecutor));
 		}
 		List<PartnerIssueResult> results = new ArrayList<>(futures.size());
 		for (CompletableFuture<PartnerIssueResult> future : futures) {
@@ -575,6 +576,7 @@ public class CredentialServiceManager {
 
 	private PartnerIssueResult issuePartnerOnWorker(CredentialIssueRequestDto reqDto, String eventTypeDisplayName,
 			CredentialPipelineContext.State pipelineState) {
+		CredentialPipelineContext.State previousState = CredentialPipelineContext.get();
 		CredentialPipelineContext.attach(pipelineState);
 		try {
 			mosipLogger.info(IdRepoSecurityManager.getUser(), this.getClass().getCanonicalName(), NOTIFY,
@@ -588,6 +590,7 @@ public class CredentialServiceManager {
 			return new PartnerIssueResult(requestWrapper, response);
 		} finally {
 			CredentialPipelineContext.clear();
+			CredentialPipelineContext.attach(previousState);
 		}
 	}
 

@@ -119,6 +119,15 @@ public class IdRepoConfig extends IdRepoDataSourceConfig
 	/** Backing pool for {@link #idRepoIoExecutor()}; retained for queue monitoring. */
 	private ThreadPoolTaskExecutor ioPool;
 
+	@Value("${" + IdRepoConstants.CREDENTIAL_ISSUANCE_POOL_SIZE + ":8}")
+	private int credentialIssuancePoolSize;
+
+	@Value("${" + IdRepoConstants.CREDENTIAL_ISSUANCE_QUEUE_CAPACITY + ":64}")
+	private int credentialIssuanceQueueCapacity;
+
+	/** Backing pool for {@link #credentialIssuanceExecutor()}; retained for queue monitoring. */
+	private ThreadPoolTaskExecutor credentialIssuancePool;
+
 	/**
 	 * @return db
 	 */
@@ -362,6 +371,10 @@ public class IdRepoConfig extends IdRepoDataSourceConfig
 			if (ioPool != null) {
 				logThreadQueueDetails(ioPool, ioPool.getThreadPoolExecutor().getQueue().size(), monitoringLog);
 			}
+			if (credentialIssuancePool != null) {
+				logThreadQueueDetails(credentialIssuancePool,
+						credentialIssuancePool.getThreadPoolExecutor().getQueue().size(), monitoringLog);
+			}
 		}
 	}
 
@@ -419,6 +432,27 @@ public class IdRepoConfig extends IdRepoDataSourceConfig
 		executor.initialize();
 		ioPool = executor;
 		return new IdRepoIoExecutor(executor);
+	}
+
+	/**
+	 * Partner credential issuance workers. Kept off {@code withSecurityContext} so biometric
+	 * extraction can progress while these workers wait on extract futures. A full queue runs on
+	 * the caller instead of rejecting the task.
+	 */
+	@Bean("credentialIssuanceExecutor")
+	public DelegatingSecurityContextAsyncTaskExecutor credentialIssuanceExecutor() {
+		ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
+		executor.setCorePoolSize(credentialIssuancePoolSize);
+		executor.setMaxPoolSize(credentialIssuancePoolSize);
+		executor.setQueueCapacity(credentialIssuanceQueueCapacity);
+		executor.setAllowCoreThreadTimeOut(true);
+		executor.setRejectedExecutionHandler(new ThreadPoolExecutor.CallerRunsPolicy());
+		executor.setThreadNamePrefix("idrepo-cred-issuance-");
+		executor.setWaitForTasksToCompleteOnShutdown(true);
+		configureThreadPoolExecutor(executor);
+		executor.initialize();
+		credentialIssuancePool = executor;
+		return new DelegatingSecurityContextAsyncTaskExecutor(executor);
 	}
 
 	private ThreadPoolTaskExecutor threadPoolTaskExecutor() {
