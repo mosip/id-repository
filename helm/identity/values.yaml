@@ -108,24 +108,26 @@ hostAliases: []
 ## ref: http://kubernetes.io/docs/user-guide/compute-resources/
 ##
 resources:
-  # We usually recommend not to specify default resources and to leave this as a conscious
-  # choice for the user. This also increases chances charts run on environments with little
-  # resources, such as Minikube. If you do want to specify resources, uncomment the following
-  # lines, adjust them as necessary, and remove the curly braces after 'resources:'.
+  # Sized for consolidated identity+VID+credential under regproc load (cellbox posttest).
+  # Keep javaOpts heap ≈ 60–75% of memory limit; never leave Xmx at ~4g inside a 16Gi pod.
   limits:
-    cpu: 1500m
-    memory: 6000Mi
+    cpu: 3500m
+    memory: 16Gi
   requests:
-    cpu: 750m
-    memory: 3000Mi
+    cpu: 1500m
+    memory: 8Gi
 additionalResources:
   ## Specify any JAVA_OPTS string here. These typically will be specified in conjunction with above resources
   ## Example: java_opts: "-Xms500M -Xmx500M"
+  # Heap: use most of the 16Gi limit (old healthy build used -Xms6g -Xmx12g). SoftMax leaves
+  # headroom for metaspace/code cache/native/Istio so the cgroup limit is not crossed first.
+  # GC: do NOT force -XX:+ZProactive / -XX:ZCollectionInterval — that burns CPU and stalls
+  # request + health threads when the heap is already tight (posttest 2026-12-08 restarts).
+  # CPU: omit ActiveProcessorCount so -XX:+UseContainerSupport sees the 3500m limit (~3 CPUs).
   # mvel2.disable.jit: cellbox P1 mitigation (VerifyError under concurrent MVEL on Java 21).
   # Also set in IdRepositoryLauncher when unset; keep here so JVM has it before any class init.
-  # idrepo.classloader.resources.cache: leave default true; set false only to debug SPI lookup.
   javaOpts: >-
-    -XX:+UseZGC -XX:+ZGenerational -XX:+ZUncommit -XX:ZUncommitDelay=30 -XX:+ZProactive -XX:ZCollectionInterval=10 -Xms2250m -Xmx3800m -XX:SoftMaxHeapSize=3400m -Djdk.virtualThreadScheduler.parallelism=4 -Djdk.virtualThreadScheduler.maxPoolSize=64 -Djava.util.concurrent.ForkJoinPool.common.parallelism=16 -XX:ActiveProcessorCount=2 -XX:+UseContainerSupport -XX:MaxMetaspaceSize=320m -XX:MetaspaceSize=150m -XX:ReservedCodeCacheSize=256m -XX:InitialCodeCacheSize=64m -XX:+UseCodeCacheFlushing -XX:+ExitOnOutOfMemoryError -Djava.security.egd=file:/dev/urandom -Dmvel2.disable.jit=true
+    -XX:+UseZGC -XX:+ZGenerational -XX:+ZUncommit -XX:ZUncommitDelay=30 -Xms6g -Xmx12g -XX:SoftMaxHeapSize=10g -Djdk.virtualThreadScheduler.parallelism=6 -Djdk.virtualThreadScheduler.maxPoolSize=64 -Djava.util.concurrent.ForkJoinPool.common.parallelism=6 -XX:+UseContainerSupport -XX:MaxMetaspaceSize=320m -XX:MetaspaceSize=150m -XX:ReservedCodeCacheSize=256m -XX:InitialCodeCacheSize=64m -XX:+UseCodeCacheFlushing -XX:+ExitOnOutOfMemoryError -Djava.security.egd=file:/dev/urandom -Dmvel2.disable.jit=true
 ## ref: https://kubernetes.io/docs/tasks/configure-pod-container/security-context/#set-the-security-context-for-a-container
 ## Clamav container already runs as 'mosip' user, so we may not need to enable this
 containerSecurityContext:
