@@ -73,8 +73,16 @@ public class CredentialIssuanceProcessor {
 			return;
 		}
 		CredentialEntity credential = optional.get();
+		String status = credential.getStatusCode();
+		if (status != null && !CredentialStatusCode.NEW.name().equals(status)
+				&& !CredentialStatusCode.FAILED.name().equals(status)
+				&& !CredentialStatusCode.RETRY.name().equals(status)) {
+			LOGGER.info(IdRepoSecurityManager.getUser(), this.getClass().getSimpleName(), "issueByRequestId",
+					"Skipping requestId=" + requestId + " status=" + status);
+			return;
+		}
 		processEntity(credential);
-		new TransactionTemplate(credentialTransactionManager).executeWithoutResult(status -> credentialDao.save(credential));
+		new TransactionTemplate(credentialTransactionManager).executeWithoutResult(statusTx -> credentialDao.save(credential));
 	}
 
 	private void processEntity(CredentialEntity credential) {

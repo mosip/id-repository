@@ -79,7 +79,11 @@ public class InProcessIdentityClient {
 	public IdResponseDTO retrieveIdentity(CredentialServiceRequestDto request,
 			Map<String, String> bioAttributeFormatterMap) throws IdRepoException {
 		CredentialPipelineContext.State pipeline = CredentialPipelineContext.get();
-		String cacheKey = buildIdentityCacheKey(request.getId(), bioAttributeFormatterMap);
+		// Prefer the pipeline UIN so handle and UIN credentials share one extract/retrieve.
+		String cacheId = pipeline != null && pipeline.getPlainIndividualId() != null
+				? pipeline.getPlainIndividualId()
+				: request.getId();
+		String cacheKey = buildIdentityCacheKey(cacheId, bioAttributeFormatterMap);
 		try {
 			if (pipeline != null) {
 				return pipeline.getIdentityCache().computeIfAbsent(cacheKey, key -> {

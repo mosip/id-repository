@@ -425,6 +425,28 @@ public class IdRepoConstants {
 	/** Config key: queue capacity of the blocking remote I/O executor; overflow runs on the caller. */
 	public static final String IO_EXECUTOR_QUEUE_CAPACITY = "mosip.idrepo.io.queue-capacity";
 
+	/**
+	 * Config key: partner credential issuance worker pool size ({@code credentialIssuanceExecutor}).
+	 * Must stay separate from {@link #EXTRACT_TEMPLATE_CORE_POOL_SIZE} / {@code withSecurityContext}.
+	 */
+	public static final String CREDENTIAL_ISSUANCE_POOL_SIZE = "mosip.idrepo.credential.issuance.pool-size";
+
+	/** Config key: partner credential issuance worker queue capacity; overflow runs on the caller. */
+	public static final String CREDENTIAL_ISSUANCE_QUEUE_CAPACITY =
+			"mosip.idrepo.credential.issuance.queue-capacity";
+
+	/** Config key: delay between FAILED/RETRY credential reprocess sweeps (milliseconds). */
+	public static final String CREDENTIAL_REQUEST_REPROCESS_DELAY_MS =
+			"mosip.idrepo.credential.request.reprocess.delay-ms";
+
+	/** Config key: max rows claimed per credential reprocess sweep. */
+	public static final String CREDENTIAL_REQUEST_REPROCESS_PAGE_SIZE =
+			"mosip.idrepo.credential.request.reprocess.page-size";
+
+	/** Config key: max issuance attempts for a FAILED/RETRY credential_transaction row. */
+	public static final String CREDENTIAL_REQUEST_REPROCESS_MAX_RETRIES =
+			"mosip.idrepo.credential.request.reprocess.max-retries";
+
 	/** Config key: async thread-pool monitor interval in milliseconds. */
 	public static final String MONITOR_THREAD_QUEUE_IN_MS = "mosip.idrepo.monitor-thread-queue-in-ms";
 

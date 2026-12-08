@@ -14,7 +14,8 @@ import io.mosip.idrepository.core.dto.IdResponseDTO;
  * </p>
  * <p>
  * Also holds a shared identity-response cache for the cycle so parallel partner
- * credential issuance reuses one retrieve (per id + extraction-format key) instead of
+ * credential issuance reuses one retrieve (keyed by pipeline UIN + extraction formats
+ * when available, so UIN and handle credentials share one extract) instead of
  * N full identity + BioSDK round-trips.
  * </p>
  */

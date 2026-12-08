@@ -1,6 +1,7 @@
 package io.mosip.idrepository.credential.request.dao;
 
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Optional;
 
 import org.springframework.beans.factory.annotation.Autowired;
@@ -44,5 +45,16 @@ public class CredentialDao {
 
 	public Optional<CredentialEntity> findById(String requestId) {
 		return credentialRepo.findById(requestId);
+	}
+
+	/**
+	 * Claims up to {@code pageSize} FAILED/RETRY rows with {@code FOR UPDATE SKIP LOCKED}.
+	 *
+	 * @param statusCodes statuses eligible for reprocess
+	 * @param pageSize    max rows to claim
+	 * @return locked rows ready for {@link io.mosip.idrepository.pipeline.CredentialIssuanceProcessor}
+	 */
+	public List<CredentialEntity> claimForReprocess(String[] statusCodes, int pageSize) {
+		return credentialRepo.findCredentialByStatusCodes(statusCodes, pageSize);
 	}
 }

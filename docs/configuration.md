@@ -80,8 +80,10 @@ Optional keys with Java/bootstrap defaults (also in `local-dev-setup/deps/mosip-
 * `mosip.idrepo.bio.extraction.timeout-seconds` — wait for biometric template extract (raise under load to avoid IDS-009 → CRS-003)
 * `mosip.idrepo.extract.template.*` — extract executor pool
 * `mosip.idrepo.credential.after-commit.*` — post-commit credential worker pool (keep separate from extract)
-* `mosip.idrepo.io.pool-size` / `mosip.idrepo.io.queue-capacity` — blocking I/O fan-out pool (object store puts/reads, datashare, sign, ZK encrypt); defaults 32 / 500. Keep at or above `mosip.kernel.http.selftoken.restTemplate.max-connection-per-route` (kernel default 20)
-* `mosip.kernel.http.selftoken.restTemplate.max-connection-per-route` / `total-max-connections` — HTTP pool for datashare, keymanager and partner calls; kernel defaults 20 / 100. Recommended 40 / 200 so the I/O, after-commit and request threads do not queue on connections
+* `mosip.idrepo.credential.issuance.pool-size` / `queue-capacity` — partner credential workers (keep separate from extract); defaults 8 / 64; full queue runs on caller
+* `mosip.idrepo.credential.request.reprocess.delay-ms` / `page-size` / `max-retries` — durable FAILED/RETRY replay; defaults 30000 / 25 / 5
+* `mosip.idrepo.io.pool-size` / `mosip.idrepo.io.queue-capacity` — blocking I/O fan-out pool (object store puts/reads, datashare, sign, ZK encrypt); defaults 32 / 500. Keep `max-connection-per-route` above the I/O pool size
+* `mosip.kernel.http.selftoken.restTemplate.max-connection-per-route` / `total-max-connections` — HTTP pool for datashare, keymanager and partner calls; kernel defaults 20 / 100, cluster cellbox-131 uses 100 / 700
 * `mosip.idrepo.identity.retrieve.no-record.retry-*` — IDC-007 / NO_RECORD retries after publish
 * `mosip.idrepo.identity|vid|credential.pool.*` / `mosip.idrepo.datasource.pool.*` — Hikari budgets
 * `mosip.idrepo.audit.async-enabled` / `mosip.idrepo.websub.publish.async-enabled`

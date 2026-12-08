@@ -1,5 +1,7 @@
 package io.mosip.idrepository.credential.request.controller;
 
+import static io.mosip.idrepository.core.constant.IdRepoConstants.CREDREQ_WEBSUB_SECRET;
+
 import io.mosip.idrepository.credential.request.dto.CredentialStatusEvent;
 import io.mosip.idrepository.credential.request.exception.CredentialRequestGeneratorException;
 import io.mosip.idrepository.credential.request.init.CredentialInstializer;
@@ -186,7 +188,8 @@ public class CredentialRequestGeneratorController {
 			@ApiResponse(responseCode = "403", description = "Forbidden" ,content = @Content(schema = @Schema(hidden = true))),
 			@ApiResponse(responseCode = "404", description = "Not Found" ,content = @Content(schema = @Schema(hidden = true))),
 			@ApiResponse(responseCode = "500", description = "Internal Server Error" ,content = @Content(schema = @Schema(hidden = true)))})
-	@PreAuthenticateContentAndVerifyIntent(secret = "test", callback = "/v1/credentialrequest/callback/notifyStatus", topic = "CREDENTIAL_STATUS_UPDATE")
+	@PreAuthenticateContentAndVerifyIntent(secret = "${" + CREDREQ_WEBSUB_SECRET
+			+ "}", callback = "/v1/credentialrequest/callback/notifyStatus", topic = "CREDENTIAL_STATUS_UPDATE")
 	public ResponseWrapper<?> handleSubscribeEvent( @RequestBody CredentialStatusEvent credentialStatusEvent) throws CredentialRequestGeneratorException {
 		credentialRequestService.updateCredentialStatus(credentialStatusEvent);
 		return new ResponseWrapper<>();
