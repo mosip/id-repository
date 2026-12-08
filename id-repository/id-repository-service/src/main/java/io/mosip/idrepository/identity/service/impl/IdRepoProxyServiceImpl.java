@@ -603,9 +603,9 @@ public class IdRepoProxyServiceImpl implements IdRepoService<IdRequestDTO, IdRes
 	 * Reads and decrypts one biometric CBEFF file and, when formats are requested, replaces it
 	 * with extracted templates.
 	 * <p>
-	 * With extraction formats, the result of {@link #getBiometricsForRequestedFormats} is
-	 * returned and the stored hash is not checked. Without them, the stored CBEFF is returned
-	 * after its hash is checked.
+	 * Always verifies {@link UinBiometric#getBiometricFileHash()} against the object-store bytes
+	 * before returning the stored CBEFF or calling extraction. That catches replaced, restored,
+	 * or corrupted objects before biosdk work (and before caching extracted templates).
 	 * </p>
 	 *
 	 * @param uinHash           UIN hash without the salt-id prefix
@@ -625,6 +625,12 @@ public class IdRepoProxyServiceImpl implements IdRepoService<IdRequestDTO, IdRes
 			if (Objects.isNull(data)) {
 				return null;
 			}
+			// Check DB hash before extraction formats are requested (replaced/corrupt object store).
+			if (!StringUtils.equals(bio.getBiometricFileHash(), securityManager.hash(data))) {
+				mosipLogger.error(IdRepoSecurityManager.getUser(), ID_REPO_SERVICE_IMPL, GET_FILES,
+						DOCUMENT_HASH_MISMATCH.getErrorMessage());
+				throw new IdRepoAppException(DOCUMENT_HASH_MISMATCH);
+			}
 			if (Objects.nonNull(extractionFormats) && !extractionFormats.isEmpty()) {
 				byte[] extractedData = getBiometricsForRequestedFormats(uinHash, bio.getBioFileId(),
 						extractionFormats, data);
@@ -632,12 +638,7 @@ public class IdRepoProxyServiceImpl implements IdRepoService<IdRequestDTO, IdRes
 						? new DocumentsDTO(bio.getBiometricFileType(), CryptoUtil.encodeToURLSafeBase64(extractedData))
 						: null;
 			}
-			if (StringUtils.equals(bio.getBiometricFileHash(), securityManager.hash(data))) {
-				return new DocumentsDTO(bio.getBiometricFileType(), CryptoUtil.encodeToURLSafeBase64(data));
-			}
-			mosipLogger.error(IdRepoSecurityManager.getUser(), ID_REPO_SERVICE_IMPL, GET_FILES,
-					DOCUMENT_HASH_MISMATCH.getErrorMessage());
-			throw new IdRepoAppException(DOCUMENT_HASH_MISMATCH);
+			return new DocumentsDTO(bio.getBiometricFileType(), CryptoUtil.encodeToURLSafeBase64(data));
 		} catch (IdRepoAppException e) {
 			mosipLogger.error(IdRepoSecurityManager.getUser(), ID_REPO_SERVICE_IMPL, GET_FILES, e.getMessage());
 			throw new IdRepoAppUncheckedException(e.getErrorCode(), e.getErrorText(), e);
