@@ -6,13 +6,9 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
-import java.text.DateFormat;
-import java.text.SimpleDateFormat;
 import java.util.ArrayList;
-import java.util.Calendar;
 import java.util.Collections;
 import java.util.List;
-import java.util.TimeZone;
 import org.apache.log4j.Level;
 import org.apache.log4j.Logger;
 import org.json.JSONArray;
@@ -53,45 +49,30 @@ public class IdRepoUtil extends AdminTestUtil {
 	 * placeholder can never clash with another. A uin_draft row is unique per UIN, so one
 	 * placeholder must map to one draft flow only.
 	 * <p>
-	 * Format matches kernel RID ({@code mosip.kernel.rid.length=29}):
-	 * {@code 5-digit prefix + 10 random + yyyyMMddHHmmss}. Shorter values fail when the service
-	 * uses a length-sensitive pattern or {@code RidValidator}.
+	 * Length/charset are not hard-coded here — the service accepts whatever matches
+	 * {@code mosip.idrepo.rid.validation.pattern} (default {@code \d*} = any digits).
 	 * </p>
 	 */
-	/** Builds a 29-digit test RID: {@code prefix5 + 10 random digits + UTC yyyyMMddHHmmss}. */
-	private static String newTestRid(String prefix5) {
-		DateFormat dateFormatter = new SimpleDateFormat("yyyyMMddHHmmss");
-		dateFormatter.setTimeZone(TimeZone.getTimeZone("UTC"));
-		String timestampValue = dateFormatter.format(Calendar.getInstance().getTime());
-		return prefix5 + generateRandomNumberString(10) + timestampValue;
-	}
-
 	/** {@code $RIDEXT$}: v1 draft created by CreateDraft and consumed by ExtractBiometrics. */
-	public static String genRidExt = newTestRid("23456");
+	public static String genRidExt = "23456" + generateRandomNumberString(10);
 	/** {@code $RIDDEL$}: v1 draft created by CreateDraft and discarded by DeleteDraft. */
-	public static String genRidDel = newTestRid("23457");
+	public static String genRidDel = "23457" + generateRandomNumberString(10);
 	/** {@code $RIDV2NEW$}: main v2 draft lifecycle chain (CreateDraftV2, GetDraftV2, PublishDraftV2). */
-	public static String genRidV2New = newTestRid("23458");
+	public static String genRidV2New = "23458" + generateRandomNumberString(10);
 	/** {@code $RIDV2NEWEXPLICIT$}: v2 draft for a new identity with an explicit {@code generateUin}. */
-	public static String genRidV2NewExplicit = newTestRid("23459");
+	public static String genRidV2NewExplicit = "23459" + generateRandomNumberString(10);
 	/** {@code $RIDV2UPDATEA$}: v2 draft over an existing UIN, later updated and published. */
-	public static String genRidV2UpdateA = newTestRid("23460");
+	public static String genRidV2UpdateA = "23460" + generateRandomNumberString(10);
 	/** {@code $RIDV2FRESH$}: registration id that must never have a draft (negative cases). */
-	public static String genRidV2Fresh = newTestRid("23461");
+	public static String genRidV2Fresh = "23461" + generateRandomNumberString(10);
 	/** {@code $RIDV2LOST$}: v2 LOST-packet draft created with {@code generateUin=false}. */
-	public static String genRidV2Lost = newTestRid("23462");
+	public static String genRidV2Lost = "23462" + generateRandomNumberString(10);
 	/** {@code $RIDV2LOSTSTAMPFIRST$}: LOST draft used to test stamping before an update. */
-	public static String genRidV2LostStampFirst = newTestRid("45679");
+	public static String genRidV2LostStampFirst = "45679" + generateRandomNumberString(10);
 	/** {@code $RIDV2EXT$}: v2 draft reserved for ExtractBiometricsV2, isolated from the main chain. */
-	public static String genRidV2Ext = newTestRid("23463");
+	public static String genRidV2Ext = "23463" + generateRandomNumberString(10);
 	/** {@code $RIDV2UPDATEB$}: second v2 draft, over a different existing UIN than {@code $RIDV2UPDATEA$}. */
-	public static String genRidV2UpdateB = newTestRid("23464");
-
-	static {
-		// CreateDraft.yml uses bare {@code $RID$} → AdminTestUtil.generatedRid (must be 29 digits).
-		generatedRid = newTestRid("27847");
-	}
-
+	public static String genRidV2UpdateB = "23464" + generateRandomNumberString(10);
 	/**
 	 * Unique identifiers of the cases allowed to run, built by the runner from
 	 * {@code testCasesToExecute} plus their declared dependencies. Empty means "run everything".
