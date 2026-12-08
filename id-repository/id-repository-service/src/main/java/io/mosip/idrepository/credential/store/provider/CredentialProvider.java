@@ -309,29 +309,30 @@ public class CredentialProvider {
 			List<String> userRequestedAttributes = credentialServiceRequestDto.getSharableAttributes();
 			Map<String, Object> additionalData = credentialServiceRequestDto.getAdditionalData();
 			if (userRequestedAttributes != null && !userRequestedAttributes.isEmpty()) {
-				if ((sharableAttributeList == null || sharableAttributeList.isEmpty())) {
-					sharableAttributeList = userRequestedAttributes.stream().map(this::createAllowedKycDto)
-							.collect(Collectors.toList());
+				if (sharableAttributeFromPolicy.isEmpty()) {
+					// Fail closed: request attributes alone never authorize sharing.
+					sharableAttributeList = new ArrayList<>();
 				} else {
 					List<AllowedKycDto> userSharableAttributeList = userRequestedAttributes.stream()
 							.map(this::createAllowedKycDto).collect(Collectors.toList());
-					//Filter sharable attributes from policy with user requested attributes
+					// Intersect policy allowlist with caller-requested attribute names.
 					sharableAttributeList = sharableAttributeList.stream()
 							.filter(attrib -> userRequestedAttributes.contains(attrib.getAttributeName()))
 							.collect(Collectors.toCollection(ArrayList<AllowedKycDto>::new));
 					final List<AllowedKycDto> sharableAttributeListRef = sharableAttributeList;
 					List<AllowedKycDto> intermediateList = userSharableAttributeList.stream().filter(attrib -> {
-								//Check if name attribute and it is equals to 'name' of 'fullName' and if it is present in the sharable attributes from policy
-								return (isNameAttribute(attrib.getAttributeName())
+								// Name aliases (name/fullName) only when policy already allows a name attribute.
+								boolean nameAllowed = isNameAttribute(attrib.getAttributeName())
 										&& sharableAttributeFromPolicy.stream()
-										.anyMatch(sharableAttrib -> isNameAttribute(sharableAttrib.getAttributeName())))
-										//Check if photo attribute
-										|| isPhotoAttribute(attrib.getAttributeName());
+										.anyMatch(sharableAttrib -> isNameAttribute(sharableAttrib.getAttributeName()));
+								// Photo aliases only when policy already allows a photo attribute.
+								boolean photoAllowed = isPhotoAttribute(attrib.getAttributeName())
+										&& sharableAttributeFromPolicy.stream()
+										.anyMatch(sharableAttrib -> isPhotoAttribute(sharableAttrib.getAttributeName()));
+								return nameAllowed || photoAllowed;
 							})
-							// Checks if the attribute is already in the sharable attributes list
 							.filter(attrib -> sharableAttributeListRef.stream().noneMatch(sharableAttrib -> attrib.getAttributeName().equals(sharableAttrib.getAttributeName())))
 							.map(dto -> {
-								// if the attribute is present in the policy taking that instead of creating one.
 								Optional<AllowedKycDto> dtoFromPolicy =
 										sharableAttributeFromPolicy.stream().filter(dto2 -> dto2.getAttributeName().equals(dto.getAttributeName())).findAny();
 								return dtoFromPolicy.orElse(dto);
@@ -489,7 +490,9 @@ public class CredentialProvider {
 	}
 	
 	private boolean isAttributeInProperty(String attrName, String propName, String defaultValue) {
-		return Stream.of(env.getProperty(propName, "").split(","))
+		return Stream.of(env.getProperty(propName, defaultValue).split(","))
+				.map(String::trim)
+				.filter(s -> !s.isEmpty())
 				.anyMatch(attrName::equalsIgnoreCase);
 	}
 

@@ -217,7 +217,7 @@ public class CredentialStoreServiceImpl implements CredentialStoreService {
 							+ ", issuer=" + credentialServiceRequestDto.getIssuer()
 							+ ", id=" + credentialServiceRequestDto.getId()
 							+ ", sharableAttributesInRequest=" + containsSharableAttributes);
-			PartnerCredentialTypePolicyDto policyDetailResponseDto = getPolicy(credentialServiceRequestDto, containsSharableAttributes);
+			PartnerCredentialTypePolicyDto policyDetailResponseDto = getPolicy(credentialServiceRequestDto);
 			LOGGER.info(IdRepoSecurityManager.getUser(), LoggerFileConstant.REQUEST_ID.toString(),
 					credentialServiceRequestDto.getRequestId(),
 					"CREDENTIAL_ISSUE policy resolved policyId="
@@ -467,29 +467,19 @@ public class CredentialStoreServiceImpl implements CredentialStoreService {
 		return credentialIssueResponseDto;
 	}
 
-	private PartnerCredentialTypePolicyDto getPolicy(CredentialServiceRequestDto credentialServiceRequestDto, boolean containsSharableAttributes)
+	/**
+	 * Resolves the partner credential-type policy from PMS.
+	 * <p>
+	 * Always requires a real policy. A missing or invalid partner policy must fail closed;
+	 * request {@code sharableAttributes} alone must never authorize issuance.
+	 * </p>
+	 */
+	private PartnerCredentialTypePolicyDto getPolicy(CredentialServiceRequestDto credentialServiceRequestDto)
 			throws PolicyException, ApiNotAccessibleException {
-		try {
-			return policyUtil.getPolicyDetail(
-					credentialServiceRequestDto.getCredentialType(),
-					credentialServiceRequestDto.getIssuer(),
-					credentialServiceRequestDto.getRequestId());
-		} catch (PolicyException e) {
-			if (containsSharableAttributes) {
-				// Auth partner may not have a data-share policy. Return a dummy policy. So it
-				// will use the sharable attributes in the request
-				LOGGER.debug(
-						"Auth partner may not have a data-share policy. Returning a dummy policy. "
-						+ "Will use sharable attributes in the request");
-				return createDummyPolicyResponse();
-			} else {
-				throw e;
-			}
-		}
-	}
-
-	private PartnerCredentialTypePolicyDto createDummyPolicyResponse() {
-        return new PartnerCredentialTypePolicyDto();
+		return policyUtil.getPolicyDetail(
+				credentialServiceRequestDto.getCredentialType(),
+				credentialServiceRequestDto.getIssuer(),
+				credentialServiceRequestDto.getRequestId());
 	}
 
 	@SuppressWarnings("unchecked")
