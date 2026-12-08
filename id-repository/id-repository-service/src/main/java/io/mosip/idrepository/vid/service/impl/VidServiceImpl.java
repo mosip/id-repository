@@ -567,6 +567,9 @@ public class VidServiceImpl implements VidService<VidRequestDTO, ResponseWrapper
                 throw new IdRepoAppException(NO_RECORD_FOUND);
             }
             checkExpiry(vidObject.getExpiryDTimes());
+            // MOSIP-45860 / MOSIP-45861: only ACTIVE (or DRAFT→ACTIVE) may change status.
+            // Updating REVOKED/USED/etc. must not notify partners again (including as CREATE/NEW).
+            checkStatus(vidObject.getStatusCode());
             String decryptedUin = decryptUin(vidObject.getUin(), vidObject.getUinHash());
             VidPolicy policy = policyProvider.getPolicy(vidObject.getVidTypeCode());
             VidResponseDTO response = updateVidStatus(vidStatus, vidObject, decryptedUin, policy);
@@ -606,8 +609,9 @@ public class VidServiceImpl implements VidService<VidRequestDTO, ResponseWrapper
             vidObject.setUin(decryptedUin);
             vidRepo.saveAndFlush(vidObject);
             VidInfoDTO vidInfo = createVidInfo(vidObject, idHashAndAttributes);
-            notify(uin, vidStatus, Collections.singletonList(vidInfo),
-                    !vidActiveStatus.contentEquals(vidStatus));
+            // CREATE/NEW credential notify only when the new status is ACTIVE; otherwise IDA update path.
+            boolean activeTarget = EnvUtil.getVidActiveStatus().equalsIgnoreCase(vidStatus);
+            notify(uin, vidStatus, Collections.singletonList(vidInfo), !activeTarget);
         }
         VidResponseDTO response = new VidResponseDTO();
         response.setVidStatus(vidObject.getStatusCode());
@@ -803,10 +807,15 @@ public class VidServiceImpl implements VidService<VidRequestDTO, ResponseWrapper
     }
 
     /**
-     * This method will check Status of the vid.
+     * Ensures the VID's <em>current</em> status allows a status-change API (PATCH / draft activate).
+     * <p>
+     * Only {@code ACTIVE} and {@code DRAFT} may transition. {@code REVOKED}, {@code USED},
+     * {@code EXPIRED}, {@code INVALIDATED}, etc. are rejected so they are not updated or
+     * re-notified (MOSIP-45860 / MOSIP-45861).
+     * </p>
      *
-     * @param statusCode the status code
-     * @throws IdRepoAppException the id repo app exception
+     * @param statusCode current status from {@code vid} table
+     * @throws IdRepoAppException {@link IdRepoErrorConstants#INVALID_VID} when not ACTIVE/DRAFT
      */
     private void checkStatus(String statusCode) throws IdRepoAppException {
         String activeStatus = EnvUtil.getVidActiveStatus();
@@ -871,7 +880,12 @@ public class VidServiceImpl implements VidService<VidRequestDTO, ResponseWrapper
      * </p>
      */
     private void notify(String uin, String status, List<VidInfoDTO> vids, boolean isUpdated) {
-        Runnable notifyTask = () -> credentialServiceManager.notifyVIDCredentialSync(uin, status, vids, isUpdated,
+        // Defense in depth (MOSIP-45860): never emit CREATE/NEW credential events for
+        // REVOKED/USED/EXPIRED/etc., even if the caller passed isUpdated=false by mistake.
+        boolean treatAsUpdate = isUpdated || status == null
+                || !EnvUtil.getVidActiveStatus().equalsIgnoreCase(status);
+        final boolean updatedNotify = treatAsUpdate;
+        Runnable notifyTask = () -> credentialServiceManager.notifyVIDCredentialSync(uin, status, vids, updatedNotify,
                 uinHashSaltRepo::retrieveSaltById, this::credentialRequestResponseConsumer, this::idaEventConsumer);
         if (PendingCredentialSync.hasPending()) {
             PendingVidNotify.enqueue(notifyTask);

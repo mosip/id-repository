@@ -1357,6 +1357,28 @@ public class VidServiceImplTest {
 		assertEquals("Perpetual", response.getResponse().get(0).getVidType());
 	}
 
+	/**
+	 * MOSIP-45860 / MOSIP-45861: PATCH must not update or re-notify REVOKED/USED VIDs.
+	 */
+	@Test
+	public void updateVid_rejectsRevokedOrUsedCurrentStatus() {
+		LocalDateTime currentTime = DateUtils2.getUTCCurrentDateTime().plusDays(1);
+		for (String badStatus : List.of("REVOKED", "USED", "EXPIRED", "INVALIDATED")) {
+			Vid vid = new Vid("18b67aa3-a25a-5cec-94c2-90644bf5b05b", "2015642902372691", "461_null",
+					"461_7C9JlRD32RnFTzAmeTfIzg", "perpetual", currentTime, currentTime, badStatus, "IdRepo",
+					currentTime, "IdRepo", currentTime, false, currentTime);
+			when(vidRepo.findByVid(anyString())).thenReturn(vid);
+			VidRequestDTO request = new VidRequestDTO();
+			request.setVidStatus("ACTIVE");
+			try {
+				service.updateVid("12345678", request);
+				Assertions.fail("expected INVALID_VID for current status " + badStatus);
+			} catch (IdRepoAppException e) {
+				assertEquals(IdRepoErrorConstants.INVALID_VID.getErrorCode(), e.getErrorCode());
+			}
+		}
+	}
+
 	@Test
 	public void updateVid_shouldUpdateVid_WhenExpiryCheckPasses() throws IdRepoAppException, JsonProcessingException {
 
@@ -1365,7 +1387,7 @@ public class VidServiceImplTest {
 				.toLocalDateTime().plusDays(1);
 		VidRequestDTO request = new VidRequestDTO();
 		request.setUin("2953190571");
-		request.setVidStatus("Activated");
+		request.setVidStatus("ACTIVE");
 
 		Vid vid = new Vid();
 		vid.setVid("12345");
@@ -1373,9 +1395,10 @@ public class VidServiceImplTest {
 		vid.setVidTypeCode("vid123");
 		vid.setUin("2015642902372691");
 		vid.setUinHash("461_null");
+		vid.setStatusCode("ACTIVE");
 
 		Vid vid1 = new Vid("18b67aa3-a25a-5cec-94c2-90644bf5b05b", "2015642902372691", "461_null",
-				"461_7C9JlRD32RnFTzAmeTfIzg", "perpetual", currentTime, currentTime, "ACTIVATED", "IdRepo",
+				"461_7C9JlRD32RnFTzAmeTfIzg", "perpetual", currentTime, currentTime, "ACTIVE", "IdRepo",
 				currentTime, "IdRepo", currentTime, false, currentTime);
 
 		Mockito.when(vidRepo.findByVid(Mockito.anyString())).thenReturn(vid);

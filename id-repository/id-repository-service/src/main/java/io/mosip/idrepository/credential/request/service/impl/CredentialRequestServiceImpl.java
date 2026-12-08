@@ -437,13 +437,20 @@ public class CredentialRequestServiceImpl implements CredentialRequestService {
 	}
 
 	/**
-	 * Updates credential request status from a partner WebSub callback (e.g. print partner acknowledgment).
+	 * Updates credential request status from a partner WebSub callback (e.g. print / IDA acknowledgment).
 	 * <p>
-	 * Sets status and optional data-share URL; uses {@link #PRINT_USER} as the updater principal.
+	 * Fail-closed against out-of-order or hostile callbacks:
 	 * </p>
+	 * <ul>
+	 * <li>Applies only when the row is currently {@link CredentialStatusCode#ISSUED}
+	 * (credential was issued and is awaiting partner ack).</li>
+	 * <li>Idempotent when the row already has the same status as the event.</li>
+	 * <li>Does not overwrite {@code CANCELLED}, {@code NEW}, {@code FAILED}, or {@code RETRY}.</li>
+	 * <li>Rejects blank event status and event statuses that collide with internal lifecycle codes.</li>
+	 * </ul>
 	 *
 	 * @param credentialStatusEvent WebSub payload containing requestId, status, and optional URL
-	 * @throws CredentialRequestGeneratorException if the request ID is not found or persistence fails
+	 * @throws CredentialRequestGeneratorException if persistence fails
 	 */
 	@Override
 	public void updateCredentialStatus(CredentialStatusEvent credentialStatusEvent) throws CredentialRequestGeneratorException {
@@ -457,7 +464,12 @@ public class CredentialRequestServiceImpl implements CredentialRequestService {
 			Optional<CredentialEntity> entity = credentialDao.findById(requestId);
 			if (entity.isPresent()) {
 				CredentialEntity credentialEntity = entity.get();
-				credentialEntity.setStatusCode(event.getStatus());
+				String currentStatus = credentialEntity.getStatusCode();
+				String eventStatus = event.getStatus();
+				if (!isPartnerStatusUpdateAllowed(currentStatus, eventStatus, requestId)) {
+					return;
+				}
+				credentialEntity.setStatusCode(eventStatus);
 				if(!StringUtils.isEmpty(event.getUrl())) {
 					credentialEntity.setDataShareUrl(event.getUrl());
 				}
@@ -465,8 +477,8 @@ public class CredentialRequestServiceImpl implements CredentialRequestService {
 				credentialEntity.setUpdatedBy(PRINT_USER);
 				credentialEntity.setStatusComment("updated the status from partner");
 				credentialDao.save(credentialEntity);
-				LOGGER.info(IdRepoSecurityManager.getUser(), CREDENTIAL_SERVICE, CANCEL_CREDENTIAL,
-						"updated the status of  " + requestId);
+				LOGGER.info(IdRepoSecurityManager.getUser(), CREDENTIAL_SERVICE, UPDATE_STATUS_CREDENTIAL,
+						"updated the status of  " + requestId + " from " + currentStatus + " to " + eventStatus);
 			} else {
 				// Partner/WebSub can ack before the credential_transaction row is visible, or after
 				// cleanup. Do not raise IDR-CRG-006 — that surfaces as HTTP ERROR noise without a
@@ -493,6 +505,70 @@ public class CredentialRequestServiceImpl implements CredentialRequestService {
 			throw new CredentialRequestGeneratorException();
 		}
 
+	}
+
+	/**
+	 * Whether a partner {@code CREDENTIAL_STATUS_UPDATE} may change {@code credential_transaction.status_code}.
+	 *
+	 * @param currentStatus existing row status
+	 * @param eventStatus   status from the WebSub event
+	 * @param requestId     for logging
+	 * @return {@code true} when the update should be persisted
+	 */
+	private boolean isPartnerStatusUpdateAllowed(String currentStatus, String eventStatus, String requestId) {
+		if (StringUtils.isEmpty(eventStatus)) {
+			LOGGER.warn(IdRepoSecurityManager.getUser(), CREDENTIAL_SERVICE, UPDATE_STATUS_CREDENTIAL,
+					"Blank event status for requestId=" + requestId + "; skipping status update");
+			return false;
+		}
+		// Partners must not drive internal queue lifecycle (create / cancel / fail / retry).
+		if (isInternalLifecycleStatus(eventStatus)) {
+			LOGGER.warn(IdRepoSecurityManager.getUser(), CREDENTIAL_SERVICE, UPDATE_STATUS_CREDENTIAL,
+					"Rejected partner status=" + eventStatus + " for requestId=" + requestId
+							+ " (internal lifecycle); currentStatus=" + currentStatus);
+			return false;
+		}
+		if (currentStatus != null && currentStatus.equalsIgnoreCase(eventStatus)) {
+			LOGGER.info(IdRepoSecurityManager.getUser(), CREDENTIAL_SERVICE, UPDATE_STATUS_CREDENTIAL,
+					"Idempotent status callback requestId=" + requestId + " status=" + eventStatus);
+			return false;
+		}
+		if (currentStatus == null || !CredentialStatusCode.ISSUED.name().equalsIgnoreCase(currentStatus)) {
+			LOGGER.warn(IdRepoSecurityManager.getUser(), CREDENTIAL_SERVICE, UPDATE_STATUS_CREDENTIAL,
+					"Skipping status callback for requestId=" + requestId + " currentStatus=" + currentStatus
+							+ " eventStatus=" + eventStatus + "; only ISSUED accepts partner updates");
+			return false;
+		}
+		return true;
+	}
+
+	/**
+	 * @param status candidate status string
+	 * @return {@code true} for statuses owned by credential-request (not partner ack)
+	 */
+	private static boolean isInternalLifecycleStatus(String status) {
+		return CredentialStatusCode.NEW.name().equalsIgnoreCase(status)
+				|| CredentialStatusCode.CANCELLED.name().equalsIgnoreCase(status)
+				|| CredentialStatusCode.FAILED.name().equalsIgnoreCase(status)
+				|| CredentialStatusCode.RETRY.name().equalsIgnoreCase(status)
+				|| CredentialStatusCode.ISSUED.name().equalsIgnoreCase(status);
+	}
+
+	/**
+	 * Whether an operator retrigger may rewrite the row to {@code RETRY} and re-issue.
+	 * <p>
+	 * Aligns with reprocess eligibility: {@code FAILED} and {@code RETRY} only.
+	 * {@code NEW} is already issuable without retrigger; {@code ISSUED}/{@code CANCELLED}
+	 * and partner-ack statuses must not be re-issued via this API.
+	 * </p>
+	 *
+	 * @param status current {@code credential_transaction.status_code}
+	 * @return {@code true} when retrigger is allowed
+	 */
+	private static boolean isEligibleForRetrigger(String status) {
+		return status != null
+				&& (CredentialStatusCode.FAILED.name().equalsIgnoreCase(status)
+						|| CredentialStatusCode.RETRY.name().equalsIgnoreCase(status));
 	}
 
 	/**
@@ -604,6 +680,12 @@ public class CredentialRequestServiceImpl implements CredentialRequestService {
 
 	/**
 	 * Retriggers a failed or stuck credential request and issues it synchronously.
+	 * <p>
+	 * Eligible only when current status is {@link CredentialStatusCode#FAILED} or
+	 * {@link CredentialStatusCode#RETRY}. Does not re-issue {@code ISSUED},
+	 * {@code CANCELLED}, partner-ack statuses, or rewrite those rows to {@code RETRY}
+	 * (which would bypass {@link CredentialIssuanceProcessor#issueByRequestId} guards).
+	 * </p>
 	 *
 	 * @param requestId credential request identifier to retrigger
 	 * @return MOSIP response wrapper with updated request details or service errors; never throws
@@ -620,21 +702,32 @@ public class CredentialRequestServiceImpl implements CredentialRequestService {
 			Optional<CredentialEntity> entity = credentialDao.findById(requestId);
 			if (entity.isPresent()) {
 				CredentialEntity credentialEntity = entity.get();
+				String currentStatus = credentialEntity.getStatusCode();
+				if (!isEligibleForRetrigger(currentStatus)) {
+					ServiceError error = new ServiceError();
+					error.setErrorCode(CredentialRequestErrorCodes.REQUEST_ID_PROCESSED_ERROR.getErrorCode());
+					error.setMessage(CredentialRequestErrorCodes.REQUEST_ID_PROCESSED_ERROR.getErrorMessage()
+							+ " (status=" + currentStatus + "; retrigger allowed for FAILED, RETRY)");
+					errorList.add(error);
+					LOGGER.warn(IdRepoSecurityManager.getUser(), CREDENTIAL_SERVICE, "retriggerCredentialRequest",
+							"Rejected retrigger for requestId=" + requestId + " status=" + currentStatus);
+				} else {
+					credentialEntity.setStatusCode(CredentialStatusCode.RETRY.name());
+					credentialEntity.setUpdateDateTime(DateUtils2.getUTCCurrentDateTime(EnvUtil.getDateTimePattern()));
+					credentialEntity.setUpdatedBy(IdRepoSecurityManager.getUser());
+					credentialEntity.setStatusComment("retrigger the request");
+					CredentialIssueRequestDto credentialIssueRequestDto = mapper
+							.readValue(credentialEntity.getRequest(), CredentialIssueRequestDto.class);
+					credentialDao.save(credentialEntity);
+					credentialIssuanceProcessor.issueByRequestId(requestId);
+					credentialIssueResponse = new CredentialIssueResponse();
+					credentialIssueResponse.setId(credentialIssueRequestDto.getId());
+					credentialIssueResponse.setRequestId(requestId);
 
-				credentialEntity.setStatusCode(CredentialStatusCode.RETRY.name());
-				credentialEntity.setUpdateDateTime(DateUtils2.getUTCCurrentDateTime(EnvUtil.getDateTimePattern()));
-				credentialEntity.setUpdatedBy(IdRepoSecurityManager.getUser());
-				credentialEntity.setStatusComment("retrigger the request");
-				CredentialIssueRequestDto credentialIssueRequestDto = mapper
-						.readValue(credentialEntity.getRequest(), CredentialIssueRequestDto.class);
-				credentialDao.save(credentialEntity);
-				credentialIssuanceProcessor.issueByRequestId(requestId);
-				credentialIssueResponse = new CredentialIssueResponse();
-				credentialIssueResponse.setId(credentialIssueRequestDto.getId());
-				credentialIssueResponse.setRequestId(requestId);
-
-				LOGGER.info(IdRepoSecurityManager.getUser(), CREDENTIAL_SERVICE, CANCEL_CREDENTIAL,
-						"updated to RETRY credential status of " + requestId);
+					LOGGER.info(IdRepoSecurityManager.getUser(), CREDENTIAL_SERVICE, "retriggerCredentialRequest",
+							"updated to RETRY credential status of " + requestId
+									+ " (was " + currentStatus + ")");
+				}
 
 			} else {
 				ServiceError error = new ServiceError();

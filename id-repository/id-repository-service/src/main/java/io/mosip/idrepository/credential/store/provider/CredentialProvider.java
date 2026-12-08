@@ -430,16 +430,16 @@ public class CredentialProvider {
 					String vidType = key.getSource().get(0).getFilter().get(0).getType() == null ? defaultVidType
 							: key.getSource().get(0).getFilter().get(0).getType();
 					if (key.getFormat().equalsIgnoreCase(CredentialConstants.RETRIEVE)) {
-						vidInfoDTO = vidUtil.getVIDData(identity.get("UIN").toString(), vidType, null);
+						vidInfoDTO = vidUtil.getVIDData(identity.get("UIN").toString(), vidType, null, requestId);
 						if (vidInfoDTO == null) {
-							vidResponseDTO = vidUtil.generateVID(identity.get("UIN").toString(), vidType);
+							vidResponseDTO = vidUtil.generateVID(identity.get("UIN").toString(), vidType, requestId);
 							vidInfoDTO = vidUtil.getVIDData(identity.get("UIN").toString(), vidType,
-									vidResponseDTO.getVid());
+									vidResponseDTO.getVid(), requestId);
 						}
 					} else {
-						vidResponseDTO = vidUtil.generateVID(identity.get("UIN").toString(), vidType);
+						vidResponseDTO = vidUtil.generateVID(identity.get("UIN").toString(), vidType, requestId);
 						vidInfoDTO = vidUtil.getVIDData(identity.get("UIN").toString(), vidType,
-								vidResponseDTO.getVid());
+								vidResponseDTO.getVid(), requestId);
 					}
 					attributesMap.put(key, vidInfoDTO.getVid());
 					additionalData.put("ExpiryTimestamp", vidInfoDTO.getExpiryTimestamp().toString());
