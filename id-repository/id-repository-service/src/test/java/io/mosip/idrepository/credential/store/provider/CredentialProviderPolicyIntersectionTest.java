@@ -23,7 +23,12 @@ import io.mosip.idrepository.credential.store.dto.PolicyAttributesDto;
 import io.mosip.idrepository.credential.store.dto.Source;
 
 /**
- * Ensures request-side attributes never expand beyond the partner policy allowlist.
+ * Security regression tests for {@link CredentialProvider#prepareSharableAttributes}.
+ * <p>
+ * Verifies fail-closed behaviour: photo (and other request attributes) are shared only when
+ * present on the partner policy allowlist; an empty policy with caller-requested attributes
+ * must yield an empty share set.
+ * </p>
  */
 public class CredentialProviderPolicyIntersectionTest {
 

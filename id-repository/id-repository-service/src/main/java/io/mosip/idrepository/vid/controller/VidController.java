@@ -131,12 +131,17 @@ public class VidController {
 	}
 
 	/**
-	 * This service will generate a new VID based on VID type provided.
+	 * Creates an active VID for the given UIN and VID type.
+	 * <p>
+	 * Clears any client-supplied {@code vidStatus} so callers cannot opt into the draft
+	 * create path via {@code POST /vid}. Draft VIDs are created only through
+	 * {@link #createDraftVid(RequestWrapper, Errors)}.
+	 * </p>
 	 *
-	 * @param request the request
-	 * @param errors the errors
-	 * @return the response entity
-	 * @throws IdRepoAppException the id repo app exception
+	 * @param request create-VID request body (UIN, vidType)
+	 * @param errors  Spring binding / validation errors
+	 * @return wrapper with the newly created VID
+	 * @throws IdRepoAppException when validation fails or the UIN is not eligible
 	 */
 	//@PreAuthorize("hasAnyRole('REGISTRATION_PROCESSOR','RESIDENT')")
 	@PreAuthorize("hasAnyRole(@authorizedRoles.getPostvid())")
@@ -148,15 +153,57 @@ public class VidController {
 			@ApiResponse(responseCode = "401", description = "Unauthorized" ,content = @Content(schema = @Schema(hidden = true))),
 			@ApiResponse(responseCode = "403", description = "Forbidden" ,content = @Content(schema = @Schema(hidden = true))),
 			@ApiResponse(responseCode = "404", description = "Not Found" ,content = @Content(schema = @Schema(hidden = true)))})
-	/**
-	 * Create vid.
-	 * @param request request
-	 * @param errors errors
-	 * @return response entity<response wrapper<vid response dto>>
-	 */
 	public ResponseEntity<ResponseWrapper<VidResponseDTO>> createVid(
 			@Validated @RequestBody RequestWrapper<VidRequestDTO> request, @Parameter(hidden = true) Errors errors)
 			throws IdRepoAppException {
+		if (request.getRequest() != null) {
+			request.getRequest().setVidStatus(null);
+		}
+		return createVidInternal(request, errors);
+	}
+
+	/**
+	 * Creates a draft VID (registration / publish flow).
+	 * <p>
+	 * Forces {@code vidStatus=DRAFT} before delegating to the shared create path. The service
+	 * still rejects {@code DEACTIVATED}/{@code BLOCKED} UINs while allowing a missing identity
+	 * (new UIN not yet published).
+	 * </p>
+	 *
+	 * @param request draft-VID request body (UIN, vidType)
+	 * @param errors  Spring binding / validation errors
+	 * @return wrapper with the newly created draft VID
+	 * @throws IdRepoAppException when validation fails or the UIN is not eligible
+	 */
+	//@PreAuthorize("hasAnyRole('REGISTRATION_PROCESSOR')")
+	@PreAuthorize("hasAnyRole(@authorizedRoles.getPostdraftvid())")
+	@PostMapping(path = "/draft/vid", produces = MediaType.APPLICATION_JSON_VALUE)
+	@Operation(summary = "createDraftVid", description = "createDraftVid", tags = { "vid-controller" })
+	@ApiResponses(value = {
+			@ApiResponse(responseCode = "200", description = "OK"),
+			@ApiResponse(responseCode = "201", description = "Created" ,content = @Content(schema = @Schema(hidden = true))),
+			@ApiResponse(responseCode = "401", description = "Unauthorized" ,content = @Content(schema = @Schema(hidden = true))),
+			@ApiResponse(responseCode = "403", description = "Forbidden" ,content = @Content(schema = @Schema(hidden = true))),
+			@ApiResponse(responseCode = "404", description = "Not Found" ,content = @Content(schema = @Schema(hidden = true)))})
+	public ResponseEntity<ResponseWrapper<VidResponseDTO>> createDraftVid(
+			@Validated @RequestBody RequestWrapper<VidRequestDTO> request, @Parameter(hidden = true) Errors errors)
+			throws IdRepoAppException {
+		request.getRequest().setVidStatus(DRAFT_STATUS);
+		return createVidInternal(request, errors);
+	}
+
+	/**
+	 * Shared create path for {@link #createVid} and {@link #createDraftVid}: validates the
+	 * request id / body, normalizes {@code vidType}, and invokes
+	 * {@link io.mosip.idrepository.core.spi.VidService#generateVid}.
+	 *
+	 * @param request create or draft-VID request (status already set by the public entrypoint)
+	 * @param errors  Spring binding / validation errors
+	 * @return HTTP 200 with VID response wrapper
+	 * @throws IdRepoAppException on validation or service failure (audited)
+	 */
+	private ResponseEntity<ResponseWrapper<VidResponseDTO>> createVidInternal(
+			RequestWrapper<VidRequestDTO> request, Errors errors) throws IdRepoAppException {
 		String uin = Optional.ofNullable(request.getRequest()).map(req -> String.valueOf(req.getUin())).orElse("null");
 		try {
 			validator.validateId(request.getId(), CREATE);
@@ -173,29 +220,6 @@ public class VidController {
 			auditHelper.audit(AuditModules.ID_REPO_VID_SERVICE, AuditEvents.CREATE_VID, uin, IdType.UIN,
 					"Create VID requested for " + vidType);
 		}
-	}
-
-	//@PreAuthorize("hasAnyRole('REGISTRATION_PROCESSOR')")
-	@PreAuthorize("hasAnyRole(@authorizedRoles.getPostdraftvid())")
-	@PostMapping(path = "/draft/vid", produces = MediaType.APPLICATION_JSON_VALUE)
-	@Operation(summary = "createDraftVid", description = "createDraftVid", tags = { "vid-controller" })
-	@ApiResponses(value = {
-			@ApiResponse(responseCode = "200", description = "OK"),
-			@ApiResponse(responseCode = "201", description = "Created" ,content = @Content(schema = @Schema(hidden = true))),
-			@ApiResponse(responseCode = "401", description = "Unauthorized" ,content = @Content(schema = @Schema(hidden = true))),
-			@ApiResponse(responseCode = "403", description = "Forbidden" ,content = @Content(schema = @Schema(hidden = true))),
-			@ApiResponse(responseCode = "404", description = "Not Found" ,content = @Content(schema = @Schema(hidden = true)))})
-	/**
-	 * Create draft vid.
-	 * @param request request
-	 * @param errors errors
-	 * @return response entity<response wrapper<vid response dto>>
-	 */
-	public ResponseEntity<ResponseWrapper<VidResponseDTO>> createDraftVid(
-			@Validated @RequestBody RequestWrapper<VidRequestDTO> request, @Parameter(hidden = true) Errors errors)
-			throws IdRepoAppException {
-		request.getRequest().setVidStatus(DRAFT_STATUS);
-		return createVid(request, errors);
 	}
 
 	/**

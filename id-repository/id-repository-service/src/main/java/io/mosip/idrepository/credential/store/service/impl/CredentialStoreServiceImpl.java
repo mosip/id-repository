@@ -468,11 +468,18 @@ public class CredentialStoreServiceImpl implements CredentialStoreService {
 	}
 
 	/**
-	 * Resolves the partner credential-type policy from PMS.
+	 * Resolves the partner credential-type policy from Partner Management (PMS).
 	 * <p>
-	 * Always requires a real policy. A missing or invalid partner policy must fail closed;
-	 * request {@code sharableAttributes} alone must never authorize issuance.
+	 * Fail-closed: {@link PolicyException} from PMS is propagated. This method never
+	 * synthesizes an empty {@link PartnerCredentialTypePolicyDto}. Callers must not treat
+	 * request-side {@code sharableAttributes} as a substitute for a partner policy
+	 * (policy id, allowlist, and data-share rules).
 	 * </p>
+	 *
+	 * @param credentialServiceRequestDto issuance request providing credential type, issuer, and request id
+	 * @return partner policy for the requested credential type
+	 * @throws PolicyException            when PMS reports no/invalid policy for the issuer
+	 * @throws ApiNotAccessibleException  when the PMS API cannot be reached
 	 */
 	private PartnerCredentialTypePolicyDto getPolicy(CredentialServiceRequestDto credentialServiceRequestDto)
 			throws PolicyException, ApiNotAccessibleException {

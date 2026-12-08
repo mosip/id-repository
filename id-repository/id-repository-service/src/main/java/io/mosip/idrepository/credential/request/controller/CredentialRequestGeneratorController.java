@@ -173,6 +173,11 @@ public class CredentialRequestGeneratorController {
 
 	/**
 	 * WebSub callback for {@code CREDENTIAL_STATUS_UPDATE} topic.
+	 * <p>
+	 * Intent authentication uses the configured HMAC secret
+	 * {@link io.mosip.idrepository.core.constant.IdRepoConstants#CREDREQ_WEBSUB_SECRET}
+	 * ({@code WEBSUBSECRET}) — never a hardcoded value.
+	 * </p>
 	 *
 	 * @param credentialStatusEvent authenticated WebSub payload
 	 * @return empty success wrapper

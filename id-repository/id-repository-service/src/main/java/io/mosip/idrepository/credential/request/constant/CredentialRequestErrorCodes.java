@@ -38,7 +38,10 @@ public enum CredentialRequestErrorCodes {
 	/** Queue payload encrypt/decrypt via keymanager failed. */
 	ENCRYPTION_DECRYPTION_FAILED("IDR-CRG-010", "Failed to encrypt/decrypt data using Keymanager"),
 
-	/** Caller-supplied request id (e.g. RID) already exists in {@code credential_transaction}. */
+	/**
+	 * Caller-supplied request id (e.g. RID) already exists in {@code credential_transaction}.
+	 * Returned by create-by-RID so a second create cannot merge over / re-issue the same row.
+	 */
 	REQUEST_ID_ALREADY_EXISTS("IDR-CRG-011", "request id already exists");
 
 	private final String errorCode;

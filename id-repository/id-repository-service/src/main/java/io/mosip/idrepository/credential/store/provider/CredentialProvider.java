@@ -278,9 +278,19 @@ public class CredentialProvider {
 	/**
 	 * Resolves demographic and biometric sharable attributes from identity and partner policy.
 	 * <p>
-	 * Intersects PMS policy with optional caller-requested attributes, applies masking and
-	 * MVEL formatting, resolves VID when configured, and extracts CBEFF subsets (including
-	 * best-two-fingers and JPEG face conversion).
+	 * Attribute selection is fail-closed against the PMS allowlist:
+	 * </p>
+	 * <ul>
+	 * <li>When the caller supplies {@code sharableAttributes}, only names present in the
+	 * policy are kept (intersection). An empty policy never expands to the full request set.</li>
+	 * <li>Name aliases ({@code name}/{@code fullName}) are added only when the policy already
+	 * allows a name attribute.</li>
+	 * <li>Photo aliases are added only when the policy already allows a photo attribute —
+	 * requesting {@code photo} alone does not authorize biometric face share.</li>
+	 * </ul>
+	 * <p>
+	 * After selection, applies masking and MVEL formatting, resolves VID when configured,
+	 * and extracts CBEFF subsets (including best-two-fingers and JPEG face conversion).
 	 * </p>
 	 *
 	 * @param idResponseDto                 decrypted identity response from ID Repository
@@ -309,23 +319,25 @@ public class CredentialProvider {
 			List<String> userRequestedAttributes = credentialServiceRequestDto.getSharableAttributes();
 			Map<String, Object> additionalData = credentialServiceRequestDto.getAdditionalData();
 			if (userRequestedAttributes != null && !userRequestedAttributes.isEmpty()) {
+				/*
+				 * Fail-closed intersection with the partner policy allowlist:
+				 * - empty policy → share nothing (do not trust request attributes alone)
+				 * - otherwise keep policy entries whose names the caller requested
+				 * - name/photo aliases only when policy already allows that attribute class
+				 */
 				if (sharableAttributeFromPolicy.isEmpty()) {
-					// Fail closed: request attributes alone never authorize sharing.
 					sharableAttributeList = new ArrayList<>();
 				} else {
 					List<AllowedKycDto> userSharableAttributeList = userRequestedAttributes.stream()
 							.map(this::createAllowedKycDto).collect(Collectors.toList());
-					// Intersect policy allowlist with caller-requested attribute names.
 					sharableAttributeList = sharableAttributeList.stream()
 							.filter(attrib -> userRequestedAttributes.contains(attrib.getAttributeName()))
 							.collect(Collectors.toCollection(ArrayList<AllowedKycDto>::new));
 					final List<AllowedKycDto> sharableAttributeListRef = sharableAttributeList;
 					List<AllowedKycDto> intermediateList = userSharableAttributeList.stream().filter(attrib -> {
-								// Name aliases (name/fullName) only when policy already allows a name attribute.
 								boolean nameAllowed = isNameAttribute(attrib.getAttributeName())
 										&& sharableAttributeFromPolicy.stream()
 										.anyMatch(sharableAttrib -> isNameAttribute(sharableAttrib.getAttributeName()));
-								// Photo aliases only when policy already allows a photo attribute.
 								boolean photoAllowed = isPhotoAttribute(attrib.getAttributeName())
 										&& sharableAttributeFromPolicy.stream()
 										.anyMatch(sharableAttrib -> isPhotoAttribute(sharableAttrib.getAttributeName()));
@@ -485,10 +497,26 @@ public class CredentialProvider {
 		return isAttributeInProperty(attrName, CREDENTIAL_ADDRESS_ATTRIBUTE_NAMES, FULLADDRESS);
 	}
 	
+	/**
+	 * @param attrName identity / request attribute name
+	 * @return {@code true} when {@code attrName} is configured as a photo/face attribute
+	 */
 	private boolean isPhotoAttribute(String attrName) {
 		return isAttributeInProperty(attrName, CREDENTIAL_PHOTO_ATTRIBUTE_NAMES, PHOTO);
 	}
-	
+
+	/**
+	 * Case-insensitive membership check against a comma-separated config property.
+	 * <p>
+	 * Uses {@code defaultValue} when the property is absent so photo/name/address aliases
+	 * still resolve in environments that omit the optional keys.
+	 * </p>
+	 *
+	 * @param attrName     candidate attribute name from request or policy
+	 * @param propName     Spring property key listing allowed aliases
+	 * @param defaultValue fallback CSV used when {@code propName} is unset
+	 * @return {@code true} if {@code attrName} matches an entry in the property (or default)
+	 */
 	private boolean isAttributeInProperty(String attrName, String propName, String defaultValue) {
 		return Stream.of(env.getProperty(propName, defaultValue).split(","))
 				.map(String::trim)
