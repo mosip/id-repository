@@ -28,6 +28,10 @@ import java.util.Map.Entry;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Executor;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -69,6 +73,7 @@ import io.mosip.idrepository.credential.store.util.EncryptionUtil;
 import io.mosip.idrepository.credential.store.util.JsonUtil;
 import io.mosip.idrepository.credential.store.util.Utilities;
 import io.mosip.idrepository.credential.store.util.VIDUtil;
+import io.mosip.idrepository.config.IdRepoIoExecutor;
 import io.mosip.idrepository.core.constant.IdRepoConstants;
 import io.mosip.idrepository.core.builder.IdentityIssuanceProfileBuilder;
 import io.mosip.idrepository.core.dto.CredentialServiceRequestDto;
@@ -116,6 +121,14 @@ public class CredentialProvider {
 	/** Encrypts sharable attribute values with partner PIN when policy requires encryption. */
 	@Autowired
 	private EncryptionUtil encryptionUtil;
+
+	/**
+	 * Bounded I/O pool for parallel per-attribute PIN encrypt (independent keymanager RTTs).
+	 * Falls back to the common pool when the bean is absent ({@link IdRepoIoExecutor#orCommonPool}).
+	 */
+	@Autowired(required = false)
+	@Qualifier("idRepoIoExecutor")
+	private Executor ioExecutor;
 
 	/** Generates credential identifiers and shared credential-store helpers. */
 	@Autowired
@@ -220,29 +233,19 @@ public class CredentialProvider {
 			Map<String, Object> formattedMap = new HashMap<>();
 			formattedMap.put(JsonConstants.ID, credentialServiceRequestDto.getId());
 
+			Map<String, String> plainForEncrypt = new HashMap<>();
 			for (Map.Entry<AllowedKycDto, Object> entry : sharableAttributeMap.entrySet()) {
 				AllowedKycDto allowedKycDto = entry.getKey();
 				String attributeName = allowedKycDto.getAttributeName();
 				Object value = entry.getValue();
-				String valueStr = null;
-				if (value instanceof String) {
-					valueStr = value.toString();
-				} else {
-					valueStr = mapper.writeValueAsString(value);
-				}
+				String valueStr = value instanceof String ? value.toString() : mapper.writeValueAsString(value);
 				formattedMap.put(attributeName, valueStr);
-				if (allowedKycDto.isEncrypted() || credentialServiceRequestDto.isEncrypt()) {
-					if (!valueStr.isEmpty()) {
-						String encryptedValue = encryptionUtil.encryptDataWithPin(attributeName, valueStr, pin,
-								requestId);
-						formattedMap.put(attributeName, encryptedValue);
-						protectedAttributes.add(attributeName);
-					}
-				} else {
-					formattedMap.put(attributeName, valueStr);
+				if ((allowedKycDto.isEncrypted() || credentialServiceRequestDto.isEncrypt()) && !valueStr.isEmpty()) {
+					plainForEncrypt.put(attributeName, valueStr);
+					protectedAttributes.add(attributeName);
 				}
-
 			}
+			encryptAttributesWithPinParallel(plainForEncrypt, pin, requestId, formattedMap);
 			String credentialId = utilities.generateId();
 
 			DateTimeFormatter format = DateTimeFormatter.ofPattern(EnvUtil.getDateTimePattern());
@@ -497,6 +500,58 @@ public class CredentialProvider {
 		return isAttributeInProperty(attrName, CREDENTIAL_ADDRESS_ATTRIBUTE_NAMES, FULLADDRESS);
 	}
 	
+	/**
+	 * PIN-encrypts many attributes concurrently (one keymanager RTT each) and writes ciphertext
+	 * into {@code formattedMap}. Single-attribute calls stay synchronous to avoid pool overhead.
+	 *
+	 * @param plainForEncrypt attribute name → plaintext JSON/string to encrypt
+	 * @param pin             partner encryption PIN
+	 * @param requestId       credential request id (logging / KM correlation)
+	 * @param formattedMap    output map updated in place with ciphertext
+	 * @throws ApiNotAccessibleException      when keymanager is unreachable
+	 * @throws DataEncryptionFailureException when PIN encrypt fails
+	 */
+	protected void encryptAttributesWithPinParallel(Map<String, String> plainForEncrypt, String pin, String requestId,
+			Map<String, Object> formattedMap) throws ApiNotAccessibleException, DataEncryptionFailureException {
+		if (plainForEncrypt == null || plainForEncrypt.isEmpty()) {
+			return;
+		}
+		if (plainForEncrypt.size() == 1) {
+			Map.Entry<String, String> only = plainForEncrypt.entrySet().iterator().next();
+			formattedMap.put(only.getKey(),
+					encryptionUtil.encryptDataWithPin(only.getKey(), only.getValue(), pin, requestId));
+			return;
+		}
+		Executor executor = IdRepoIoExecutor.orCommonPool(ioExecutor);
+		Map<String, String> encrypted = new ConcurrentHashMap<>(plainForEncrypt.size());
+		List<CompletableFuture<Void>> futures = new ArrayList<>(plainForEncrypt.size());
+		for (Map.Entry<String, String> entry : plainForEncrypt.entrySet()) {
+			String attributeName = entry.getKey();
+			String valueStr = entry.getValue();
+			futures.add(CompletableFuture.runAsync(() -> {
+				try {
+					encrypted.put(attributeName,
+							encryptionUtil.encryptDataWithPin(attributeName, valueStr, pin, requestId));
+				} catch (ApiNotAccessibleException | DataEncryptionFailureException e) {
+					throw new CompletionException(e);
+				}
+			}, executor));
+		}
+		try {
+			CompletableFuture.allOf(futures.toArray(CompletableFuture[]::new)).join();
+		} catch (CompletionException e) {
+			Throwable cause = e.getCause() != null ? e.getCause() : e;
+			if (cause instanceof ApiNotAccessibleException api) {
+				throw api;
+			}
+			if (cause instanceof DataEncryptionFailureException de) {
+				throw de;
+			}
+			throw new DataEncryptionFailureException(cause);
+		}
+		formattedMap.putAll(encrypted);
+	}
+
 	/**
 	 * @param attrName identity / request attribute name
 	 * @return {@code true} when {@code attrName} is configured as a photo/face attribute

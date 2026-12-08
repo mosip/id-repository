@@ -302,11 +302,15 @@ public class VerCredProvider extends CredentialProvider {
 										.verificationMethod(new URI(verificationMethod))
 										.build();
 										
+			long canonStart = System.currentTimeMillis();
 			URDNA2015Canonicalizer canonicalizer =	new URDNA2015Canonicalizer();
 			byte[] vcSignBytes = canonicalizer.canonicalize(vcLdProof, vcJsonLdObject);			
 			String vcEncodedData = CryptoUtil.encodeToURLSafeBase64(vcSignBytes);
+			long canonMs = System.currentTimeMillis() - canonStart;
 
+			long signStart = System.currentTimeMillis();
 			String jws = digitalSignatureUtil.signVerCred(vcEncodedData, credentialServiceRequestDto.getRequestId());
+			long signMs = System.currentTimeMillis() - signStart;
 
 			LdProof ldProofWithJWS = LdProof.builder()
                 .base(vcLdProof)
@@ -316,7 +320,7 @@ public class VerCredProvider extends CredentialProvider {
 			
 			ldProofWithJWS.addToJsonLDObject(vcJsonLdObject);
 			LOGGER.info(IdRepoSecurityManager.getUser(), LoggerFileConstant.REQUEST_ID.toString(), requestId,
-					"Verifiable Credential Generation completed for the provided data.");
+					"VERCRED_FORMAT_TIMING canonicalizeMs=" + canonMs + " signVerCredMs=" + signMs);
 			dataProviderResponse.setJSON(new JSONObject(vcJsonLdObject.toMap()));
 
 			dataProviderResponse.setCredentialId(credentialId);

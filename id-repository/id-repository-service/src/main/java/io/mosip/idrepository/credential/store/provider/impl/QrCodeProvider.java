@@ -101,28 +101,20 @@ public class QrCodeProvider extends CredentialProvider {
 			List<String> protectedAttributes = new ArrayList<>();
 			formattedMap.put(JsonConstants.ID, credentialServiceRequestDto.getId());
 
+			Map<String, String> plainForEncrypt = new HashMap<>();
 			for (Map.Entry<AllowedKycDto, Object> entry : sharableAttributeMap.entrySet()) {
 				AllowedKycDto allowedKycDto = entry.getKey();
 				String attributeName = allowedKycDto.getAttributeName();
 				Object value = entry.getValue();
-				String valueStr = null;
-				if (value instanceof String) {
-					valueStr = value.toString();
-				} else {
-					valueStr = mapper.writeValueAsString(value);
-				}
+				String valueStr = value instanceof String ? value.toString() : mapper.writeValueAsString(value);
 				formattedMap.put(attributeName, valueStr);
-				if (allowedKycDto.isEncrypted() || credentialServiceRequestDto.isEncrypt()) {
-					if (!valueStr.isEmpty()) {
-					String encryptedValue = encryptionUtil.encryptDataWithPin(attributeName, valueStr, pin, requestId);
-					formattedMap.put(attributeName, encryptedValue);
+				if ((allowedKycDto.isEncrypted() || credentialServiceRequestDto.isEncrypt()) && !valueStr.isEmpty()) {
+					plainForEncrypt.put(attributeName, valueStr);
 					protectedAttributes.add(attributeName);
-					}
-				} else {
-					formattedMap.put(attributeName, valueStr);
 				}
-
 			}
+			// Parallel PIN encrypt — same helper as {@link CredentialProvider}.
+			encryptAttributesWithPinParallel(plainForEncrypt, pin, requestId, formattedMap);
 
 			String credentialId = utilities.generateId();
 
