@@ -65,14 +65,17 @@ public class IdRepoVidEntityInterceptor implements Interceptor {
 		try {
 			if (entity instanceof Vid) {
 				Vid vidEntity = (Vid) entity;
-				List<String> propertyNamesList = Arrays.asList(propertyNames);
-				int uinIndex = propertyNamesList.indexOf("uin");
-				List<String> uinList = Arrays.asList(vidEntity.getUin().split(SPLITTER));
-				byte[] encryptedUinByteWithSalt = securityManager.encryptWithSalt(uinList.get(1).getBytes(),
-						CryptoUtil.decodePlainBase64(uinList.get(2)), uinRefId);
-				String encryptedUinWithSalt = uinList.get(0) + SPLITTER + new String(encryptedUinByteWithSalt);
-				vidEntity.setUin(encryptedUinWithSalt);
-				state[uinIndex] = vidEntity.getUin();
+				if (!vidEntity.isUinEncrypted()) {
+					List<String> propertyNamesList = Arrays.asList(propertyNames);
+					int uinIndex = propertyNamesList.indexOf("uin");
+					List<String> uinList = Arrays.asList(vidEntity.getUin().split(SPLITTER));
+					byte[] encryptedUinByteWithSalt = securityManager.encryptWithSalt(uinList.get(1).getBytes(),
+							CryptoUtil.decodePlainBase64(uinList.get(2)), uinRefId);
+					String encryptedUinWithSalt = uinList.get(0) + SPLITTER + new String(encryptedUinByteWithSalt);
+					vidEntity.setUin(encryptedUinWithSalt);
+					vidEntity.setUinEncrypted(true);
+					state[uinIndex] = vidEntity.getUin();
+				}
 				entity = vidEntity;
 			}
 		} catch (IdRepoAppException e) {
@@ -104,16 +107,18 @@ public class IdRepoVidEntityInterceptor implements Interceptor {
 			String[] propertyNames, Type[] types) {
 		try {
 			if (entity instanceof Vid) {
-
-				List<String> propertyNamesList = Arrays.asList(propertyNames);
-				int uinIndex = propertyNamesList.indexOf("uin");
 				Vid vidEntity = (Vid) entity;
-				List<String> uinList = Arrays.asList(vidEntity.getUin().split(SPLITTER));
-				byte[] encryptedUinByteWithSalt = securityManager.encryptWithSalt(uinList.get(1).getBytes(),
-						CryptoUtil.decodePlainBase64(uinList.get(2)), uinRefId);
-				String encryptedUinWithSalt = uinList.get(0) + SPLITTER + new String(encryptedUinByteWithSalt);
-				vidEntity.setUin(encryptedUinWithSalt);
-				currentState[uinIndex] = vidEntity.getUin();
+				if (!vidEntity.isUinEncrypted()) {
+					List<String> propertyNamesList = Arrays.asList(propertyNames);
+					int uinIndex = propertyNamesList.indexOf("uin");
+					List<String> uinList = Arrays.asList(vidEntity.getUin().split(SPLITTER));
+					byte[] encryptedUinByteWithSalt = securityManager.encryptWithSalt(uinList.get(1).getBytes(),
+							CryptoUtil.decodePlainBase64(uinList.get(2)), uinRefId);
+					String encryptedUinWithSalt = uinList.get(0) + SPLITTER + new String(encryptedUinByteWithSalt);
+					vidEntity.setUin(encryptedUinWithSalt);
+					vidEntity.setUinEncrypted(true);
+					currentState[uinIndex] = vidEntity.getUin();
+				}
 				entity = vidEntity;
 			}
 		} catch (IdRepoAppException e) {

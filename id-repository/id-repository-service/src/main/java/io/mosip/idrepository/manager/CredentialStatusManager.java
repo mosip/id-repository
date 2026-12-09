@@ -17,6 +17,9 @@ import org.springframework.context.annotation.Lazy;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
+import io.mosip.idrepository.core.exception.IdRepoAppUncheckedException;
+import static io.mosip.idrepository.core.constant.IdRepoErrorConstants.ENCRYPTION_DECRYPTION_FAILED;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 
@@ -90,6 +93,10 @@ public class CredentialStatusManager {
 
 	@Autowired
 	private IdRepoSecurityManager securityManager;
+
+	/** Short transaction for the status upsert; null in plain unit tests (work runs directly). */
+	@Autowired(required = false)
+	private TransactionTemplate transactionTemplate;
 
 	@Value("${" + UIN_REFID + "}")
 	private String uinRefId;
@@ -294,7 +301,6 @@ public class CredentialStatusManager {
 	 * @param request  original credential issue request wrapper
 	 * @param response raw REST response map from credreq service
 	 */
-	@Transactional
 	@WithRetry
 	public void credentialRequestResponseConsumer(CredentialIssueRequestWrapperDto request, Map<String, Object> response) {
 		try {
@@ -304,13 +310,22 @@ public class CredentialStatusManager {
 
 			String idHash = (String) additionalData.get(ID_HASH);
 
+			// Keymanager encryption (HTTP) runs before the DB transaction. It is only needed when a
+			// new status row is inserted, so it is skipped when the row already exists.
+			String encryptedIndividualId = statusRepo
+					.findByIndividualIdHashAndPartnerId(idHash, request.getRequest().getIssuer()).isPresent()
+							? null
+							: resolveEncryptedIndividualId(request.getRequest());
+
+			inCredentialStatusTx(() -> {
 			Optional<CredentialRequestStatus> credStatusOptional = statusRepo
 					.findByIndividualIdHashAndPartnerId(idHash, request.getRequest().getIssuer());
 
 			CredentialRequestStatus credStatus = credStatusOptional.orElse(null);
 			if (credStatus == null) {
 				credStatus = new CredentialRequestStatus();
-				credStatus.setIndividualId(resolveEncryptedIndividualId(request.getRequest()));
+				credStatus.setIndividualId(encryptedIndividualId != null ? encryptedIndividualId
+						: encryptIndividualIdUnchecked(request.getRequest()));
 				credStatus.setIndividualIdHash(idHash);
 				credStatus.setPartnerId(request.getRequest().getIssuer());
 				credStatus.setIdExpiryTimestamp(Objects.nonNull(additionalData.get("expiry_timestamp"))
@@ -336,9 +351,40 @@ public class CredentialStatusManager {
 			credStatus.setUpdatedBy(IdRepoSecurityManager.getUser());
 			credStatus.setUpdDTimes(DateUtils2.getUTCCurrentDateTime());
 			statusRepo.saveAndFlush(credStatus);
+			});
 
 		} catch (Exception e) {
 			mosipLogger.error(IdRepoSecurityManager.getUser(), this.getClass().getSimpleName(), "credentialRequestResponseConsumer", ExceptionUtils.getStackTrace(e));
+		}
+	}
+
+	/**
+	 * Runs DB work in a short transaction on the primary transaction manager, the same one the
+	 * former {@code @Transactional} used. Runs the work directly when no template is wired (unit tests).
+	 *
+	 * @param work the DB work to run
+	 */
+	private void inCredentialStatusTx(Runnable work) {
+		if (transactionTemplate == null) {
+			work.run();
+			return;
+		}
+		transactionTemplate.executeWithoutResult(status -> work.run());
+	}
+
+	/**
+	 * Encrypts the individual id inside a transaction callback. Only used on the rare path where
+	 * the status row was missing before the transaction and is inserted now (for example, it was
+	 * deleted in between). Encryption failure is rethrown unchecked so the caller logs it.
+	 *
+	 * @param requestDto the credential issue request
+	 * @return encrypted individual id
+	 */
+	private String encryptIndividualIdUnchecked(io.mosip.idrepository.core.dto.CredentialIssueRequestDto requestDto) {
+		try {
+			return resolveEncryptedIndividualId(requestDto);
+		} catch (IdRepoAppException e) {
+			throw new IdRepoAppUncheckedException(ENCRYPTION_DECRYPTION_FAILED, e);
 		}
 	}
 

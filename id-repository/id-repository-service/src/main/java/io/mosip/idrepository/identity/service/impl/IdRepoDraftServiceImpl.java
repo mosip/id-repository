@@ -544,6 +544,7 @@ public class IdRepoDraftServiceImpl extends IdRepoServiceImpl
 	 *         {@code DATABASE_ACCESS_ERROR} on persistence failure
 	 */
 	@Override
+	@Transactional(propagation = Propagation.NOT_SUPPORTED)
 	public IdResponseDTO discardDraft(String regId) throws IdRepoAppException {
 		try {
 			if (!uinDraftRepo.existsByRegId(regId)) {
@@ -596,6 +597,7 @@ public class IdRepoDraftServiceImpl extends IdRepoServiceImpl
 	 * @throws IdRepoAppException {@code DATABASE_ACCESS_ERROR} on lookup failure
 	 */
 	@Override
+	@Transactional(propagation = Propagation.NOT_SUPPORTED)
 	public boolean hasDraft(String regId) throws IdRepoAppException {
 		try {
 			return uinDraftRepo.existsByRegId(regId);
@@ -609,8 +611,9 @@ public class IdRepoDraftServiceImpl extends IdRepoServiceImpl
 	/**
 	 * Reads a V1 draft with all its identity data, biometrics and documents. Files are read
 	 * from the UIN hash path; biometrics are returned as combined CBEFFs with templates in
-	 * the requested formats. Runs in the class transaction because the draft's identity
-	 * data and file rows are loaded lazily.
+	 * the requested formats. Runs with {@code NOT_SUPPORTED}: the draft and its file rows load
+	 * in a short read transaction, then object-store and extraction calls run with no
+	 * connection held.
 	 *
 	 * @param regId             registration id of the draft
 	 * @param extractionFormats modality key to SDK format; may be empty
@@ -619,11 +622,10 @@ public class IdRepoDraftServiceImpl extends IdRepoServiceImpl
 	 *         a file read or extraction error; {@code DATABASE_ACCESS_ERROR} on lookup failure
 	 */
 	@Override
-	// Cannot use NOT_SUPPORTED here: draft.getUinData() and draft.getDocuments()
-	// are lazy fields — they require an open Hibernate session to load.
+	@Transactional(propagation = Propagation.NOT_SUPPORTED)
 	public IdResponseDTO getDraft(String regId, Map<String, String> extractionFormats) throws IdRepoAppException {
 		try {
-			Optional<UinDraft> uinDraft = uinDraftRepo.findByRegId(regId);
+			Optional<UinDraft> uinDraft = loadDraftWithChildren(regId);
 			if (uinDraft.isEmpty()) {
 				idrepoDraftLogger.error(IdRepoSecurityManager.getUser(), ID_REPO_DRAFT_SERVICE_IMPL,
 						GET_DRAFT, DRAFT_RECORD_NOT_FOUND + " | regId=" + regId);
@@ -669,11 +671,12 @@ public class IdRepoDraftServiceImpl extends IdRepoServiceImpl
 	 *         a file read or extraction error; {@code DATABASE_ACCESS_ERROR} on lookup failure
 	 */
 	@Override
+	@Transactional(propagation = Propagation.NOT_SUPPORTED)
 	public IdResponseDTO getDraftV2(String regId, Map<String, String> extractionFormats, String type)
 			throws IdRepoAppException {
 		final String requestedType = normalizeType(type);
 		try {
-			Optional<UinDraft> uinDraft = uinDraftRepo.findByRegId(regId);
+			Optional<UinDraft> uinDraft = loadDraftWithChildren(regId);
 			if (uinDraft.isEmpty()) {
 				idrepoDraftLogger.error(IdRepoSecurityManager.getUser(), ID_REPO_DRAFT_SERVICE_IMPL,
 						GET_DRAFT, DRAFT_RECORD_NOT_FOUND + " | regId=" + regId);
@@ -734,7 +737,7 @@ public class IdRepoDraftServiceImpl extends IdRepoServiceImpl
 			return constructIdResponse(null, DRAFTED, null, null);
 		}
 		try {
-			Optional<UinDraft> draftOpt = uinDraftRepo.findByRegId(registrationId);
+			Optional<UinDraft> draftOpt = loadDraftWithChildren(registrationId);
 			if (draftOpt.isEmpty()) {
 				idrepoDraftLogger.error(IdRepoSecurityManager.getUser(), ID_REPO_DRAFT_SERVICE_IMPL,
 						GET_DRAFT, DRAFT_RECORD_NOT_FOUND + " | regId=" + registrationId);
@@ -760,6 +763,7 @@ public class IdRepoDraftServiceImpl extends IdRepoServiceImpl
 	 *         {@code UNKNOWN_ERROR} when the draft identity JSON cannot be parsed
 	 */
 	@Override
+	@Transactional(propagation = Propagation.NOT_SUPPORTED)
 	public DraftResponseDto getDraftUin(String uin) throws IdRepoAppException {
 		String uinHash = super.getUinHash(uin);
 		DraftResponseDto draftResponseDto = new DraftResponseDto();
@@ -1118,8 +1122,10 @@ public class IdRepoDraftServiceImpl extends IdRepoServiceImpl
 	 *         {@code UNKNOWN_ERROR} when the identity JSON cannot be merged
 	 */
 	@Override
+	@Transactional(propagation = Propagation.NOT_SUPPORTED)
 	public IdResponseDTO updateDraftUinData(String registrationId, String uin) throws IdRepoAppException {
 		try {
+			// Phase 1 (no transaction): read the draft. The entity is detached after this call.
 			Optional<UinDraft> uinDraftOpt = uinDraftRepo.findByRegId(registrationId);
 			if (uinDraftOpt.isEmpty()) {
 				idrepoDraftLogger.error(IdRepoSecurityManager.getUser(), ID_REPO_DRAFT_SERVICE_IMPL,
@@ -1154,6 +1160,8 @@ public class IdRepoDraftServiceImpl extends IdRepoServiceImpl
 				throw new IdRepoAppException(DRAFT_UIN_HASH_MISMATCH);
 			}
 
+			// Phase 2 (no transaction): encrypting the UIN calls Keymanager over HTTP, and the
+			// backfill may touch object-store data. Neither runs while a DB connection is held.
 			// onFlushDirty only encrypts uinData, not the uin field. Encrypt manually here
 			// to match the format produced by the onSave interceptor so decryptUin works.
 			int saltId = securityManager.getSaltKeyForId(uin);
@@ -1166,10 +1174,42 @@ public class IdRepoDraftServiceImpl extends IdRepoServiceImpl
 			// Build a complete draft identity before publish: backfill missing fields from live,
 			// without overwriting demographics already set by the LOST packet update.
 			backfillDraftIdentityFromLiveUin(draft, liveUin);
-			draft.setUpdatedBy(IdRepoSecurityManager.getUser());
-			draft.setUpdatedDateTime(DateUtils2.getUTCCurrentDateTime());
-			// flush() so the UPDATE runs inside this try-catch instead of at commit.
-			uinDraftRepo.flush();
+
+			// Phase 3 (short write transaction): re-read the draft and apply only the stamped
+			// fields. The UPDATE is flushed inside the try block so constraint errors map to
+			// RECORD_EXISTS here rather than at commit.
+			final String newUin = draft.getUin();
+			final String newUinHash = draft.getUinHash();
+			final byte[] newUinData = draft.getUinData();
+			final String newUinDataHash = draft.getUinDataHash();
+			DraftStampOutcome outcome = transactionTemplate.execute(status -> {
+				Optional<UinDraft> managedOpt = uinDraftRepo.findByRegId(registrationId);
+				if (managedOpt.isEmpty()) {
+					return DraftStampOutcome.NOT_FOUND;
+				}
+				UinDraft managed = managedOpt.get();
+				if (managed.getUinHash() != null && !managed.getUinHash().equals(newUinHash)) {
+					return DraftStampOutcome.HASH_MISMATCH;
+				}
+				managed.setUin(newUin);
+				managed.setUinHash(newUinHash);
+				managed.setUinData(newUinData);
+				managed.setUinDataHash(newUinDataHash);
+				managed.setUpdatedBy(IdRepoSecurityManager.getUser());
+				managed.setUpdatedDateTime(DateUtils2.getUTCCurrentDateTime());
+				uinDraftRepo.flush();
+				return DraftStampOutcome.STAMPED;
+			});
+			if (outcome == DraftStampOutcome.NOT_FOUND) {
+				idrepoDraftLogger.error(IdRepoSecurityManager.getUser(), ID_REPO_DRAFT_SERVICE_IMPL,
+						UPDATE_DRAFT, "RID NOT FOUND IN DB | regId=" + registrationId);
+				throw new IdRepoAppException(NO_RECORD_FOUND);
+			}
+			if (outcome == DraftStampOutcome.HASH_MISMATCH) {
+				idrepoDraftLogger.error(IdRepoSecurityManager.getUser(), ID_REPO_DRAFT_SERVICE_IMPL,
+						UPDATE_DRAFT, "ATTEMPT TO RESTAMP DRAFT WITH A DIFFERENT UIN | regId=" + registrationId);
+				throw new IdRepoAppException(DRAFT_UIN_HASH_MISMATCH);
+			}
 			return constructIdResponse(null, DRAFTED, null, null);
 		} catch (DataIntegrityViolationException e) {
 			// Another draft already holds this UIN hash (unique constraint on flush).
@@ -1480,7 +1520,7 @@ public class IdRepoDraftServiceImpl extends IdRepoServiceImpl
 			return constructIdResponse(null, DRAFTED, null, null);
 		}
 		try {
-			Optional<UinDraft> draftOpt = uinDraftRepo.findByRegId(registrationId);
+			Optional<UinDraft> draftOpt = loadDraftWithChildren(registrationId);
 			if (draftOpt.isEmpty()) {
 				idrepoDraftLogger.error(IdRepoSecurityManager.getUser(), ID_REPO_DRAFT_SERVICE_IMPL,
 						GET_DRAFT, DRAFT_RECORD_NOT_FOUND + " | regId=" + registrationId);
@@ -1526,6 +1566,38 @@ public class IdRepoDraftServiceImpl extends IdRepoServiceImpl
 		}
 	}
 
+	/** Outcome of the short write transaction that stamps a UIN on a LOST draft. */
+	private enum DraftStampOutcome {
+		STAMPED, NOT_FOUND, HASH_MISMATCH
+	}
+
+	/**
+	 * Loads a V1 or V2 draft with its biometric and document rows in a short read
+	 * transaction, then detaches it. Callers can run object-store, Keymanager and extraction
+	 * calls on the result without holding an {@code idrepo-pool} connection.
+	 *
+	 * @param regId registration id of the draft
+	 * @return the draft with its collections initialized, or empty when it does not exist
+	 */
+	private Optional<UinDraft> loadDraftWithChildren(String regId) {
+		return transactionTemplate.execute(status -> uinDraftRepo.findByRegId(regId)
+				.map(this::initializeDraftChildren));
+	}
+
+	/**
+	 * Initializes the lazy biometric and document collections of a draft and its uin data, so
+	 * they can be read after the transaction ends.
+	 *
+	 * @param draft draft loaded in the current transaction
+	 * @return the same draft
+	 */
+	private UinDraft initializeDraftChildren(UinDraft draft) {
+		Hibernate.initialize(draft.getBiometrics());
+		Hibernate.initialize(draft.getDocuments());
+		draft.getUinData();
+		return draft;
+	}
+
 	/**
 	 * Deletes a V2 draft's {@code _draft/{ridHash}} files, then its draft rows. Files go
 	 * first so a failed object delete leaves the draft row for a retry. The caller must not
@@ -1534,6 +1606,7 @@ public class IdRepoDraftServiceImpl extends IdRepoServiceImpl
 	 * @param regId registration id of the draft
 	 * @throws IdRepoAppException when the files cannot be deleted
 	 */
+	@Transactional(propagation = Propagation.NOT_SUPPORTED)
 	public void cleanupDraft(String regId) throws IdRepoAppException {
 		String ridHash = objectStoreHelper.getRidHash(regId);
 		objectStoreHelper.deleteAllDraftBiometrics(ridHash);

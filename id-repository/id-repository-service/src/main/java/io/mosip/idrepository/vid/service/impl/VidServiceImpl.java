@@ -47,8 +47,6 @@ import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionException;
-import org.springframework.transaction.annotation.Propagation;
-import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -104,7 +102,6 @@ import io.mosip.kernel.core.websub.model.EventModel;
  * @author Prem Kumar
  */
 @Component
-@Transactional("vidTransactionManager")
 public class VidServiceImpl implements VidService<VidRequestDTO, ResponseWrapper<VidResponseDTO>, ResponseWrapper<List<VidInfoDTO>>> {
 
     private static final String THROWING_NO_RECORD_FOUND_VID = "throwing NO_RECORD_FOUND_VID";
@@ -294,7 +291,6 @@ public class VidServiceImpl implements VidService<VidRequestDTO, ResponseWrapper
      * {@code vidRepo.save*} writes open a {@code vidTransactionManager} transaction.
      */
     @Override
-    @Transactional(value = "vidTransactionManager", propagation = Propagation.NOT_SUPPORTED)
     public ResponseWrapper<VidResponseDTO> generateVid(VidRequestDTO vidRequest) throws IdRepoAppException {
         String uin = vidRequest.getUin();
         try {
@@ -363,6 +359,9 @@ public class VidServiceImpl implements VidService<VidRequestDTO, ResponseWrapper
                             ? DateUtils2.getUTCCurrentDateTime().plusMinutes(policy.getValidForInMinutes())
                             : LocalDateTime.MAX.withYear(9999),
                     vidStatus, IdRepoSecurityManager.getUser(), currentTime, null, null, false, null);
+            // Pre-encrypt UIN outside the VID DB transaction so IdRepoVidEntityInterceptor
+            // does not call Keymanager over HTTP while holding an idmap-pool connection.
+            preEncryptVidUin(vidEntity, uinToEncrypt);
             boolean isDraft = vidStatus.contentEquals(DRAFT_STATUS);
             // Compute salted ID hash outside the VID DB transaction and only when notify will run.
             Map<String, String> idHashAndAttributes = isDraft
@@ -382,17 +381,20 @@ public class VidServiceImpl implements VidService<VidRequestDTO, ResponseWrapper
             Map<String, String> idHashAndAttributes = isDraft
                     ? Collections.emptyMap()
                     : getIdHashAndAttributesForIDAEvent(vidObject.getVid());
+            final String vidId = vidObject.getId();
+            final String restoreStatus = policy.getRestoreOnAction();
+            // The stored UIN is already valid ciphertext for this UIN, so it is left as stored.
             executeInVidTx(() -> {
-                vidObject.setStatusCode(policy.getRestoreOnAction());
-                vidObject.setUpdatedBy(IdRepoSecurityManager.getUser());
-                vidObject.setUpdatedDTimes(DateUtils2.getUTCCurrentDateTime());
-                vidObject.setUin(uinToEncrypt);
-                vidRepo.saveAndFlush(vidObject);
+                Vid managed = loadVidForUpdateInTx(vidId);
+                managed.setStatusCode(restoreStatus);
+                managed.setUpdatedBy(IdRepoSecurityManager.getUser());
+                managed.setUpdatedDTimes(DateUtils2.getUTCCurrentDateTime());
+                vidRepo.saveAndFlush(managed);
                 if (!isDraft) {
                     notify(uin, EnvUtil.getVidDeactivatedStatus(),
-                            Collections.singletonList(createVidInfo(vidObject, idHashAndAttributes)), true);
+                            Collections.singletonList(createVidInfo(managed, idHashAndAttributes)), true);
                 }
-                return vidObject;
+                return managed;
             });
             return generateVid(uin, vidType, vidStatus);
         } else {
@@ -400,6 +402,26 @@ public class VidServiceImpl implements VidService<VidRequestDTO, ResponseWrapper
                     "throwing vid creation failed");
             throw new IdRepoAppException(VID_POLICY_FAILED);
         }
+    }
+
+    /**
+     * Encrypts {@code saltId_uin_encryptSalt} via Keymanager outside any DB transaction so
+     * {@code IdRepoVidEntityInterceptor} skips the remote call while holding an {@code idmap-pool}
+     * connection. Falls back to leaving {@code uinToEncrypt} untouched if {@code encryptWithSalt}
+     * returns {@code null} (e.g. unstubbed mock in unit tests).
+     */
+    private void preEncryptVidUin(Vid vidEntity, String uinToEncrypt) throws IdRepoAppException {
+        String[] parts = uinToEncrypt.split(SPLITTER);
+        if (parts.length == 3) {
+            byte[] encrypted = securityManager.encryptWithSalt(parts[1].getBytes(),
+                    CryptoUtil.decodePlainBase64(parts[2]), uinRefId);
+            if (encrypted != null) {
+                vidEntity.setUin(parts[0] + SPLITTER + new String(encrypted));
+                vidEntity.setUinEncrypted(true);
+                return;
+            }
+        }
+        vidEntity.setUin(uinToEncrypt);
     }
 
     /**
@@ -411,6 +433,22 @@ public class VidServiceImpl implements VidService<VidRequestDTO, ResponseWrapper
             return action.get();
         }
         return new TransactionTemplate(vidTransactionManager).execute(status -> action.get());
+    }
+
+    /**
+     * Loads a VID row inside the current VID transaction so it can be updated. The row's UIN
+     * column already holds {@code saltId_ciphertext}; the entity is marked as encrypted so
+     * {@code IdRepoVidEntityInterceptor} does not encrypt it again on flush. Must be called from
+     * within {@link #executeInVidTx}.
+     *
+     * @param vidId primary key of the VID row
+     * @return the managed VID entity
+     */
+    private Vid loadVidForUpdateInTx(String vidId) {
+        Vid managed = vidRepo.findById(vidId)
+                .orElseThrow(() -> new IdRepoAppUncheckedException(NO_RECORD_FOUND));
+        managed.setUinEncrypted(true);
+        return managed;
     }
 
     /**
@@ -589,7 +627,6 @@ public class VidServiceImpl implements VidService<VidRequestDTO, ResponseWrapper
      * {@code vidTransactionManager} transaction.
      */
     @Override
-    @Transactional(value = "vidTransactionManager", propagation = Propagation.NOT_SUPPORTED)
     public ResponseWrapper<VidResponseDTO> updateVid(String vid, VidRequestDTO request) throws IdRepoAppException {
         try {
             String vidStatus = request.getVidStatus();
@@ -636,18 +673,21 @@ public class VidServiceImpl implements VidService<VidRequestDTO, ResponseWrapper
         Map<String, String> idHashAndAttributes = getIdHashAndAttributesForIDAEvent(vidObject.getVid());
         if (!(vidStatus.equals(EnvUtil.getVidUnlimitedTxnStatus())
                 && Objects.isNull(policy.getAllowedTransactions()))) {
+            final String vidId = vidObject.getId();
             executeInVidTx(() -> {
-                vidObject.setStatusCode(vidStatus);
-                vidObject.setUpdatedBy(IdRepoSecurityManager.getUser());
-                vidObject.setUpdatedDTimes(DateUtils2.getUTCCurrentDateTime());
-                vidObject.setUin(decryptedUin);
-                vidRepo.saveAndFlush(vidObject);
-                VidInfoDTO vidInfo = createVidInfo(vidObject, idHashAndAttributes);
+                // Managed copy in this transaction; its UIN stays as stored (already encrypted).
+                Vid managed = loadVidForUpdateInTx(vidId);
+                managed.setStatusCode(vidStatus);
+                managed.setUpdatedBy(IdRepoSecurityManager.getUser());
+                managed.setUpdatedDTimes(DateUtils2.getUTCCurrentDateTime());
+                vidRepo.saveAndFlush(managed);
+                VidInfoDTO vidInfo = createVidInfo(managed, idHashAndAttributes);
                 // CREATE/NEW credential notify only when the new status is ACTIVE; otherwise IDA update path.
                 boolean activeTarget = EnvUtil.getVidActiveStatus().equalsIgnoreCase(vidStatus);
                 notify(uin, vidStatus, Collections.singletonList(vidInfo), !activeTarget);
-                return vidObject;
+                return managed;
             });
+            vidObject.setStatusCode(vidStatus);
         }
         VidResponseDTO response = new VidResponseDTO();
         response.setVidStatus(vidObject.getStatusCode());
@@ -673,11 +713,6 @@ public class VidServiceImpl implements VidService<VidRequestDTO, ResponseWrapper
      * io.mosip.idrepository.core.spi.VidService#regenerateVid(java.lang.String)
      */
     @Override
-    /**
-     * Regenerate vid.
-     * @param vid vid
-     * @return response wrapper<vid response dto>
-     */
     public ResponseWrapper<VidResponseDTO> regenerateVid(String vid) throws IdRepoAppException {
         try {
             Vid vidObject = retrieveVidEntity(vid);
@@ -719,11 +754,6 @@ public class VidServiceImpl implements VidService<VidRequestDTO, ResponseWrapper
      * String)
      */
     @Override
-    /**
-     * Deactivate vids for uin.
-     * @param uin uin
-     * @return response wrapper<vid response dto>
-     */
     public ResponseWrapper<VidResponseDTO> deactivateVIDsForUIN(String uin) throws IdRepoAppException {
         return applyVIDStatus(uin, EnvUtil.getVidDeactivatedStatus(), DEACTIVATE, EnvUtil.getVidActiveStatus());
     }
@@ -736,11 +766,6 @@ public class VidServiceImpl implements VidService<VidRequestDTO, ResponseWrapper
      * String)
      */
     @Override
-    /**
-     * Reactivate vids for uin.
-     * @param uin uin
-     * @return response wrapper<vid response dto>
-     */
     public ResponseWrapper<VidResponseDTO> reactivateVIDsForUIN(String uin) throws IdRepoAppException {
         return applyVIDStatus(uin, EnvUtil.getVidActiveStatus(), REACTIVATE, EnvUtil.getVidDeactivatedStatus());
     }
@@ -764,23 +789,28 @@ public class VidServiceImpl implements VidService<VidRequestDTO, ResponseWrapper
         List<Vid> vidList = vidRepo.findByUinHashAndStatusCodeAndExpiryDTimesAfter(uinHash, vidStatusToRetrieveVIDList,
                 DateUtils2.getUTCCurrentDateTime());
         if (!vidList.isEmpty()) {
-            String decryptedUin = decryptUin(vidList.get(0).getUin(), uinHash);
-            List<VidInfoDTO> vidInfos = new ArrayList<>();
-            // Get the salted ID Hash before modifiying the vid entity, otherwise result in
-            // onFlushDirty call in the interceptor resulting in inconsistently encrypted
-            // UIN value in VID entity
+            // Verify the stored UIN decrypts to this UIN and compute ID hashes before the write
+            // transaction, so Keymanager HTTP calls never run while an idmap connection is held.
+            decryptUin(vidList.get(0).getUin(), uinHash);
             Map<String, Map<String, String>> vidHashAttributesMap = vidList.stream().collect(Collectors.toMap(Vid::getVid, vid -> getIdHashAndAttributesForIDAEvent(vid.getVid())));
-            vidList.forEach(vid -> {
-                Map<String, String> idHashAndAttributes = vidHashAttributesMap.get(vid.getVid());
-                vid.setStatusCode(status);
-                vid.setUpdatedBy(IdRepoSecurityManager.getUser());
-                vid.setUpdatedDTimes(DateUtils2.getUTCCurrentDateTime());
-                vid.setUin(decryptedUin);
-                vidInfos.add(createVidInfo(vid, idHashAndAttributes));
+            List<VidInfoDTO> vidInfos = vidList.stream()
+                    .map(vid -> createVidInfo(vid, vidHashAttributesMap.get(vid.getVid())))
+                    .collect(Collectors.toList());
+            List<String> vidIds = vidList.stream().map(Vid::getId).collect(Collectors.toList());
+            executeInVidTx(() -> {
+                // Reload in this transaction and change only status and audit fields. The UIN stays
+                // as stored, so no Keymanager call is made while the idmap connection is held.
+                List<Vid> managedList = vidRepo.findAllById(vidIds);
+                managedList.forEach(managed -> {
+                    managed.setUinEncrypted(true);
+                    managed.setStatusCode(status);
+                    managed.setUpdatedBy(IdRepoSecurityManager.getUser());
+                    managed.setUpdatedDTimes(DateUtils2.getUTCCurrentDateTime());
+                });
+                vidRepo.saveAll(managedList);
+                notify(uin, status, vidInfos, idType.contentEquals(DEACTIVATE));
+                return null;
             });
-
-            vidRepo.saveAll(vidList);
-            notify(uin, status, vidInfos, idType.contentEquals(DEACTIVATE));
             VidResponseDTO response = new VidResponseDTO();
             response.setVidStatus(status);
             return buildResponse(response, id.get(idType));
