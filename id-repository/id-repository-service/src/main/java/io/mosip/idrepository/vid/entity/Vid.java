@@ -6,8 +6,9 @@ import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import jakarta.persistence.Transient;
+import org.springframework.data.domain.Persistable;
 
-import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
@@ -22,10 +23,9 @@ import lombok.NoArgsConstructor;
  */
 @Data
 @NoArgsConstructor
-@AllArgsConstructor
 @Table(name = "vid", schema = "idmap")
 @Entity
-public class Vid implements Comparable<Vid> {
+public class Vid implements Comparable<Vid>, Persistable<String> {
 
 	/** Primary key — VID row identifier ({@code id} column). */
 	@Id
@@ -83,6 +83,54 @@ public class Vid implements Comparable<Vid> {
 	/** Soft-delete timestamp (UTC). */
 	@Column(name = "del_dtimes", nullable = true)
 	private LocalDateTime deletedDTimes;
+
+	/**
+	 * Transient flag indicating {@link #uin} is already encrypted ({@code saltId_ciphertext})
+	 * before entering a DB transaction, so {@code IdRepoVidEntityInterceptor} does not call
+	 * Keymanager over HTTP while holding an {@code idmap-pool} connection.
+	 */
+	@Transient
+	private boolean uinEncrypted;
+
+	/**
+	 * Transient flag set by the constructor for a VID created in memory and not yet persisted.
+	 * Lets {@link #isNew()} return {@code true}, so Spring Data calls {@code persist} on this
+	 * instance instead of {@code merge}. A merge copies the entity and loses
+	 * {@link #uinEncrypted}, which would make the interceptor encrypt the UIN a second time.
+	 */
+	@Transient
+	private boolean newEntity;
+
+	public Vid(String id, String vid, String uinHash, String uin, String vidTypeCode,
+			LocalDateTime generatedDTimes, LocalDateTime expiryDTimes, String statusCode,
+			String createdBy, LocalDateTime createdDTimes, String updatedBy, LocalDateTime updatedDTimes,
+			boolean isDeleted, LocalDateTime deletedDTimes) {
+		this.newEntity = true;
+		this.id = id;
+		this.vid = vid;
+		this.uinHash = uinHash;
+		this.uin = uin;
+		this.vidTypeCode = vidTypeCode;
+		this.generatedDTimes = generatedDTimes;
+		this.expiryDTimes = expiryDTimes;
+		this.statusCode = statusCode;
+		this.createdBy = createdBy;
+		this.createdDTimes = createdDTimes;
+		this.updatedBy = updatedBy;
+		this.updatedDTimes = updatedDTimes;
+		this.isDeleted = isDeleted;
+		this.deletedDTimes = deletedDTimes;
+	}
+
+	/**
+	 * Spring Data uses this to choose {@code persist} (new row) or {@code merge} (existing row).
+	 *
+	 * @return {@code true} only for a VID built in memory for insert
+	 */
+	@Override
+	public boolean isNew() {
+		return newEntity;
+	}
 
 	/**
 	 * Orders VIDs by creation time (newest first when used in descending sort).
