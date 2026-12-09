@@ -8,6 +8,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 
 import io.micrometer.core.instrument.MeterRegistry;
 
@@ -146,11 +148,19 @@ public class InProcessIdentityClient {
 
 	/**
 	 * Retrieves identity by plain UIN for VID lifecycle validation (e.g. active status check).
+	 * <p>
+	 * Runs with {@link Propagation#NOT_SUPPORTED} so any active outer identity transaction
+	 * (such as V1 {@code publishDraft} calling {@code generateDraftVid} before {@code addIdentity})
+	 * is suspended; otherwise a caught {@code NO_RECORD_FOUND} from {@code retrieveIdentity}
+	 * marks the outer transaction rollback-only and triggers {@code UnexpectedRollbackException}
+	 * ({@code IDR-IDC-004}) at commit.
+	 * </p>
 	 *
 	 * @param uin plain UIN
 	 * @return identity response DTO
 	 * @throws IdRepoAppException when identity is missing or not active
 	 */
+	@Transactional(propagation = Propagation.NOT_SUPPORTED)
 	public IdResponseDTO retrieveIdentityByUin(String uin) throws IdRepoAppException {
 		return retrieveWithNoRecordRetry(
 				() -> idRepoProxyService.retrieveIdentity(uin, IdType.UIN, identityType, Collections.emptyMap()),
