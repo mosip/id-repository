@@ -162,9 +162,9 @@ public class InProcessIdentityClient {
 	 */
 	@Transactional(propagation = Propagation.NOT_SUPPORTED)
 	public IdResponseDTO retrieveIdentityByUin(String uin) throws IdRepoAppException {
-		return retrieveWithNoRecordRetry(
-				() -> idRepoProxyService.retrieveIdentity(uin, IdType.UIN, identityType, Collections.emptyMap()),
-				IdType.UIN.name());
+		// Direct lookup without NO_RECORD_FOUND retries: draft VID create expects a missing UIN
+		// (allowMissingUin=true) and retrying 4x sleeps 350ms+ per packet while holding threads.
+		return idRepoProxyService.retrieveIdentity(uin, IdType.UIN, identityType, Collections.emptyMap());
 	}
 
 	@FunctionalInterface

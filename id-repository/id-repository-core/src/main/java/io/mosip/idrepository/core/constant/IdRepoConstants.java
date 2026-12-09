@@ -268,7 +268,7 @@ public class IdRepoConstants {
 	public static final String IDENTITY_POOL_MAX = "mosip.idrepo.identity.pool.max";
 
 	/** Default identity max pool. */
-	public static final int IDENTITY_POOL_MAX_DEFAULT = 12;
+	public static final int IDENTITY_POOL_MAX_DEFAULT = 20;
 
 	/** Config key: identity DB minimum idle connections. */
 	public static final String IDENTITY_POOL_MIN = "mosip.idrepo.identity.pool.min";
@@ -283,7 +283,7 @@ public class IdRepoConstants {
 	public static final String VID_POOL_MAX = "mosip.idrepo.vid.pool.max";
 
 	/** Default VID max pool. */
-	public static final int VID_POOL_MAX_DEFAULT = 6;
+	public static final int VID_POOL_MAX_DEFAULT = 20;
 
 	/** Config key: VID DB minimum idle connections. */
 	public static final String VID_POOL_MIN = "mosip.idrepo.vid.pool.min";

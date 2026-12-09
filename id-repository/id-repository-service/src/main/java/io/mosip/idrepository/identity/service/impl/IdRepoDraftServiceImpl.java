@@ -240,14 +240,18 @@ public class IdRepoDraftServiceImpl extends IdRepoServiceImpl
 	 *         {@code DATABASE_ACCESS_ERROR} on persistence failure
 	 */
 	@Override
+	@Transactional(propagation = Propagation.NOT_SUPPORTED)
 	public IdResponseDTO createDraft(String registrationId, String uin) throws IdRepoAppException {
 		try {
-			if (!isForceMergeEnabled
-					&& (super.uinHistoryRepo.existsByRegId(registrationId)
-					|| uinDraftRepo.existsByRegId(registrationId))) {
-				idrepoDraftLogger.error(IdRepoSecurityManager.getUser(), ID_REPO_DRAFT_SERVICE_IMPL,
-						CREATE_DRAFT, "RID ALREADY EXIST | regId=" + registrationId);
-				throw new IdRepoAppException(RECORD_EXISTS);
+			if (!isForceMergeEnabled) {
+				boolean exists = Boolean.TRUE.equals(transactionTemplate.execute(
+						status -> super.uinHistoryRepo.existsByRegId(registrationId)
+								|| uinDraftRepo.existsByRegId(registrationId)));
+				if (exists) {
+					idrepoDraftLogger.error(IdRepoSecurityManager.getUser(), ID_REPO_DRAFT_SERVICE_IMPL,
+							CREATE_DRAFT, "RID ALREADY EXIST | regId=" + registrationId);
+					throw new IdRepoAppException(RECORD_EXISTS);
+				}
 			}
 
 			UinDraft newDraft;
@@ -261,22 +265,27 @@ public class IdRepoDraftServiceImpl extends IdRepoServiceImpl
 			}
 
 			if (Objects.nonNull(uin)) {
-				Optional<Uin> uinObjectOptional = super.uinRepo.findByUinHash(super.getUinHash(uin));
-				if (uinObjectOptional.isEmpty()) {
+				final String uinHash = super.getUinHash(uin);
+				newDraft = transactionTemplate.execute(status -> {
+					Optional<Uin> uinObjectOptional = super.uinRepo.findByUinHash(uinHash);
+					if (uinObjectOptional.isEmpty()) {
+						return null;
+					}
+					Uin uinObject = uinObjectOptional.get();
+					UinDraft draft = mapper.convertValue(uinObject, UinDraft.class);
+					updateBiometricAndDocumentDrafts(registrationId, draft, uinObject);
+					return draft;
+				});
+				if (Objects.isNull(newDraft)) {
 					idrepoDraftLogger.error(IdRepoSecurityManager.getUser(), ID_REPO_DRAFT_SERVICE_IMPL,
 							CREATE_DRAFT, "UIN NOT EXIST | uin=<redacted>");
 					throw new IdRepoAppException(NO_RECORD_FOUND);
 				}
-				Uin uinObject = uinObjectOptional.get();
-				newDraft = mapper.convertValue(uinObject, UinDraft.class);
-				updateBiometricAndDocumentDrafts(registrationId, newDraft, uinObject);
 				newDraft.setUin(super.getUinToEncrypt(uin));
 			} else {
-				// Brand-new identity — generate a UIN.
+				// Brand-new identity — generate a UIN outside any DB transaction so
+				// HTTP calls (idgenerator/uin, keymanager) never hold an idrepo-pool connection.
 				newDraft = new UinDraft();
-				// Delegated to IdRepoServiceHelper so the HTTP call runs with
-				// Propagation.NOT_SUPPORTED, suspending the transaction and
-				// releasing the DB connection for the duration of the REST call.
 				uin = idRepoServiceHelper.generateUin();
 				newDraft.setUin(super.getUinToEncrypt(uin));
 				newDraft.setUinHash(super.getUinHash(uin));
@@ -285,12 +294,13 @@ public class IdRepoDraftServiceImpl extends IdRepoServiceImpl
 				newDraft.setUinDataHash(securityManager.hash(uinData));
 			}
 
-			// Set common fields once, after both branches.
+			// Set common fields once, after both branches, and persist in a short transaction.
 			newDraft.setRegId(registrationId);
 			newDraft.setStatusCode("DRAFT");
 			newDraft.setCreatedBy(IdRepoSecurityManager.getUser());
 			newDraft.setCreatedDateTime(DateUtils2.getUTCCurrentDateTime());
-			uinDraftRepo.save(newDraft);
+			final UinDraft draftToSave = newDraft;
+			transactionTemplate.executeWithoutResult(status -> uinDraftRepo.save(draftToSave));
 
 			return constructIdResponse(null, DRAFTED, null, null);
 
@@ -314,46 +324,75 @@ public class IdRepoDraftServiceImpl extends IdRepoServiceImpl
 	 *         {@code DATABASE_ACCESS_ERROR} on persistence failure
 	 */
 	@Override
-	// NOT_SUPPORTED: releases DB connection before S3 uploads.
-	// uinData, biometrics, and documents are all eager-loaded via @EntityGraph
-	// on findByRegId(), so they remain accessible after the entity detaches.
-	//@Transactional(propagation = Propagation.NOT_SUPPORTED)
+	@Transactional(propagation = Propagation.NOT_SUPPORTED)
 	public IdResponseDTO updateDraft(String registrationId, IdRequestDTO request) throws IdRepoAppException {
 		IdentityServicePerformanceLog.Steps steps = new IdentityServicePerformanceLog.Steps();
 		boolean ok = false;
 		try {
-			Optional<UinDraft> uinDraft = uinDraftRepo.findByRegId(registrationId);
+			UinDraft draftSnapshot = transactionTemplate.execute(status -> {
+				Optional<UinDraft> opt = uinDraftRepo.findByRegId(registrationId);
+				if (opt.isEmpty()) {
+					return null;
+				}
+				UinDraft d = opt.get();
+				// Initialize lazy collections before detaching so S3/merge runs outside TX.
+				d.getBiometrics().size();
+				d.getDocuments().size();
+				return d;
+			});
 			steps.step("lookup");
-			if (uinDraft.isEmpty()) {
+			if (Objects.isNull(draftSnapshot)) {
 				idrepoDraftLogger.error(IdRepoSecurityManager.getUser(), ID_REPO_DRAFT_SERVICE_IMPL,
 						UPDATE_DRAFT, "RID NOT FOUND IN DB | regId=" + registrationId);
 				throw new IdRepoAppException(NO_RECORD_FOUND);
 			}
 
-			UinDraft draftToUpdate = uinDraft.get();
-
-			if (Objects.isNull(draftToUpdate.getUinData())) {
+			boolean hadUinData = Objects.nonNull(draftSnapshot.getUinData());
+			if (!hadUinData) {
 				// First update — no existing identity data in the draft yet.
 				byte[] uinData = super.convertToBytes(request.getRequest().getIdentity());
-				draftToUpdate.setUinData(uinData);
-				draftToUpdate.setUinDataHash(securityManager.hash(uinData));
-				steps.step("merge");
-				updateDocuments(request.getRequest(), draftToUpdate);
-				steps.step("documents");
-				draftToUpdate.setUpdatedBy(IdRepoSecurityManager.getUser());
-				draftToUpdate.setUpdatedDateTime(DateUtils2.getUTCCurrentDateTime());
+				draftSnapshot.setUinData(uinData);
+				draftSnapshot.setUinDataHash(securityManager.hash(uinData));
 			} else {
 				// Subsequent update — merge changes into existing draft data.
-				updateDemographicData(request, draftToUpdate);
-				steps.step("merge");
-				updateDocuments(request.getRequest(), draftToUpdate);
-				steps.step("documents");
+				updateDemographicData(request, draftSnapshot);
 			}
+			steps.step("merge");
 
-			uinDraftRepo.save(draftToUpdate);
+			// Upload documents to S3 outside any DB transaction so idrepo-pool is never held during S3/KM I/O.
+			Uin updatedDocs = null;
+			if (Objects.nonNull(request.getRequest().getDocuments()) && !request.getRequest().getDocuments().isEmpty()) {
+				updatedDocs = mapper.convertValue(draftSnapshot, Uin.class);
+				String uinHashWithSalt = draftSnapshot.getUinHash().split(SPLITTER)[1];
+				super.updateDocuments(uinHashWithSalt, updatedDocs, request.getRequest(), true, false);
+			}
+			steps.step("documents");
+
+			final Uin finalUpdatedDocs = updatedDocs;
+			transactionTemplate.executeWithoutResult(status -> {
+				UinDraft managed = uinDraftRepo.findByRegId(registrationId)
+						.orElseThrow(() -> new IdRepoAppUncheckedException(NO_RECORD_FOUND));
+				managed.setUinData(draftSnapshot.getUinData());
+				managed.setUinDataHash(draftSnapshot.getUinDataHash());
+				if (!hadUinData) {
+					managed.setUpdatedBy(IdRepoSecurityManager.getUser());
+					managed.setUpdatedDateTime(DateUtils2.getUTCCurrentDateTime());
+				} else {
+					managed.setUpdatedBy(draftSnapshot.getUpdatedBy());
+					managed.setUpdatedDateTime(draftSnapshot.getUpdatedDateTime());
+				}
+				if (Objects.nonNull(finalUpdatedDocs)) {
+					updateBiometricAndDocumentDrafts(request.getRequest().getRegistrationId(), managed, finalUpdatedDocs);
+				}
+				uinDraftRepo.save(managed);
+			});
 			steps.step("save");
 			ok = true;
 
+		} catch (IdRepoAppUncheckedException e) {
+			idrepoDraftLogger.error(IdRepoSecurityManager.getUser(), ID_REPO_DRAFT_SERVICE_IMPL,
+					UPDATE_DRAFT, e.getMessage());
+			throw new IdRepoAppException(e.getErrorCode(), e.getErrorText(), e);
 		} catch (JSONException | IOException | InvalidJsonException e) {
 			idrepoDraftLogger.error(IdRepoSecurityManager.getUser(), ID_REPO_DRAFT_SERVICE_IMPL,
 					UPDATE_DRAFT, e.getMessage());
@@ -383,52 +422,29 @@ public class IdRepoDraftServiceImpl extends IdRepoServiceImpl
 	@Override
 	@Transactional(propagation = Propagation.NOT_SUPPORTED)
 	public IdResponseDTO publishDraft(String regId) throws IdRepoAppException {
-		try {
-			return transactionTemplate.execute(status -> {
-				try {
-					return publishDraftInTransaction(regId);
-				} catch (IdRepoAppException e) {
-					throw new IdRepoAppUncheckedException(e.getErrorCode(), e.getErrorText(), e);
-				}
-			});
-		} catch (IdRepoAppUncheckedException e) {
-			PendingCredentialSync.clear();
-			PendingVidNotify.clear();
-			throw new IdRepoAppException(e.getErrorCode(), e.getErrorText(), e);
-		} catch (RuntimeException e) {
-			PendingCredentialSync.clear();
-			PendingVidNotify.clear();
-			throw e;
-		} finally {
-			credentialStatusManager.runPendingAfterIdentityCommit();
-		}
-	}
-
-	/**
-	 * Body of the V1 publish; must run inside the transaction opened by {@link #publishDraft}.
-	 * Updates the identity when it already exists, or adds it and activates a draft VID when
-	 * it is new; then saves the anonymous profile, publishes the file rows and deletes the
-	 * draft row.
-	 *
-	 * @param regId registration id of the draft
-	 * @return response with the live identity status and, for a new identity, the draft VID
-	 * @throws IdRepoAppException {@code NO_RECORD_FOUND} when the draft does not exist;
-	 *         {@code DATABASE_ACCESS_ERROR} on persistence failure
-	 */
-	private IdResponseDTO publishDraftInTransaction(String regId) throws IdRepoAppException {
 		IdentityServicePerformanceLog.Steps steps = new IdentityServicePerformanceLog.Steps();
 		boolean ok = false;
 		anonymousProfileHelper.setRegId(regId);
 		try {
-			Optional<UinDraft> uinDraft = uinDraftRepo.findByRegId(regId);
+			// Load draft and initialize lazy collections in a short TX, then release the
+			// idrepo-pool connection before validation, Keymanager decryptUin, and VID HTTP.
+			UinDraft draft = transactionTemplate.execute(status -> {
+				Optional<UinDraft> uinDraft = uinDraftRepo.findByRegId(regId);
+				if (uinDraft.isEmpty()) {
+					idrepoDraftLogger.error(IdRepoSecurityManager.getUser(), ID_REPO_DRAFT_SERVICE_IMPL,
+							PUBLISH_DRAFT, DRAFT_RECORD_NOT_FOUND + " | regId=" + regId);
+					throw new IdRepoAppUncheckedException(NO_RECORD_FOUND);
+				}
+				UinDraft loaded = uinDraft.get();
+				if (Objects.nonNull(loaded.getBiometrics())) {
+					loaded.getBiometrics().size();
+				}
+				if (Objects.nonNull(loaded.getDocuments())) {
+					loaded.getDocuments().size();
+				}
+				return loaded;
+			});
 			steps.step("lookup");
-			if (uinDraft.isEmpty()) {
-				idrepoDraftLogger.error(IdRepoSecurityManager.getUser(), ID_REPO_DRAFT_SERVICE_IMPL,
-						PUBLISH_DRAFT, DRAFT_RECORD_NOT_FOUND + " | regId=" + regId);
-				throw new IdRepoAppException(NO_RECORD_FOUND);
-			}
-
-			UinDraft draft = uinDraft.get();
 
 			// Resolve the last biometric file ID safely — biometrics may be empty.
 			String lastBioFileId = (Objects.nonNull(draft.getBiometrics()) && !draft.getBiometrics().isEmpty())
@@ -445,15 +461,55 @@ public class IdRepoDraftServiceImpl extends IdRepoServiceImpl
 
 			String uin = decryptUin(draft.getUin(), draft.getUinHash());
 			steps.step("decryptUin");
-			String draftVid = null;
-			final Uin uinObject;
 
-			if (uinRepo.existsByUinHash(draft.getUinHash())) {
+			boolean liveIdentityExists = uinRepo.existsByUinHash(draft.getUinHash());
+			String draftVid = liveIdentityExists ? null : vidDraftHelper.generateDraftVid(uin);
+			steps.step("draftVid");
+
+			IdResponseDTO response = transactionTemplate.execute(status -> {
+				try {
+					return publishDraftInTransaction(regId, draft, idRequest, uin, liveIdentityExists, draftVid, steps);
+				} catch (IdRepoAppException e) {
+					throw new IdRepoAppUncheckedException(e.getErrorCode(), e.getErrorText(), e);
+				}
+			});
+			ok = true;
+			return response;
+		} catch (IdRepoAppUncheckedException e) {
+			PendingCredentialSync.clear();
+			PendingVidNotify.clear();
+			throw new IdRepoAppException(e.getErrorCode(), e.getErrorText(), e);
+		} catch (DataAccessException | TransactionException | JDBCConnectionException e) {
+			PendingCredentialSync.clear();
+			PendingVidNotify.clear();
+			idrepoDraftLogger.error(IdRepoSecurityManager.getUser(), ID_REPO_DRAFT_SERVICE_IMPL,
+					PUBLISH_DRAFT, e.getMessage());
+			throw new IdRepoAppException(DATABASE_ACCESS_ERROR, e);
+		} catch (RuntimeException e) {
+			PendingCredentialSync.clear();
+			PendingVidNotify.clear();
+			throw e;
+		} finally {
+			steps.log(idrepoDraftLogger, ID_REPO_DRAFT_SERVICE_IMPL, PUBLISH_DRAFT, "PUBLISH_DRAFT_TIMING",
+					"regId=" + regId, ok);
+			credentialStatusManager.runPendingAfterIdentityCommit();
+		}
+	}
+
+	/**
+	 * Transactional write body of the V1 publish; runs inside {@link #publishDraft}'s
+	 * {@code transactionTemplate} after validation, UIN decryption, and draft VID creation
+	 * have completed without holding an {@code idrepo-pool} connection.
+	 */
+	private IdResponseDTO publishDraftInTransaction(String regId, UinDraft draft, IdRequestDTO idRequest,
+			String uin, boolean liveIdentityExists, String draftVid,
+			IdentityServicePerformanceLog.Steps steps) throws IdRepoAppException {
+		try {
+			final Uin uinObject;
+			if (liveIdentityExists) {
 				uinObject = super.updateIdentity(idRequest, uin);
 				steps.step("updateIdentity");
 			} else {
-				draftVid = vidDraftHelper.generateDraftVid(uin);
-				steps.step("draftVid");
 				uinObject = super.addIdentity(idRequest, uin);
 				steps.step("addIdentity");
 				vidDraftHelper.activateDraftVid(draftVid);
@@ -470,16 +526,11 @@ public class IdRepoDraftServiceImpl extends IdRepoServiceImpl
 			uinDraftRepo.deleteByRegId(regId);
 			steps.step("deleteDraft");
 
-			ok = true;
 			return constructIdResponse(null, uinObject.getStatusCode(), null, draftVid);
-
 		} catch (DataAccessException | TransactionException | JDBCConnectionException e) {
 			idrepoDraftLogger.error(IdRepoSecurityManager.getUser(), ID_REPO_DRAFT_SERVICE_IMPL,
 					PUBLISH_DRAFT, e.getMessage());
 			throw new IdRepoAppException(DATABASE_ACCESS_ERROR, e);
-		} finally {
-			steps.log(idrepoDraftLogger, ID_REPO_DRAFT_SERVICE_IMPL, PUBLISH_DRAFT, "PUBLISH_DRAFT_TIMING",
-					"regId=" + regId, ok);
 		}
 	}
 
@@ -1192,39 +1243,73 @@ public class IdRepoDraftServiceImpl extends IdRepoServiceImpl
 	 *         {@code DATABASE_ACCESS_ERROR} on persistence failure
 	 */
 	@Override
+	@Transactional(propagation = Propagation.NOT_SUPPORTED)
 	public IdResponseDTO updateDraftV2(String registrationId, IdRequestDTO request) throws IdRepoAppException {
 		IdentityServicePerformanceLog.Steps steps = new IdentityServicePerformanceLog.Steps();
 		boolean ok = false;
 		try {
-			Optional<UinDraft> uinDraft = uinDraftRepo.findByRegId(registrationId);
+			UinDraft draftSnapshot = transactionTemplate.execute(status -> {
+				Optional<UinDraft> opt = uinDraftRepo.findByRegId(registrationId);
+				if (opt.isEmpty()) {
+					return null;
+				}
+				UinDraft d = opt.get();
+				// Initialize lazy collections before detaching so S3/merge runs outside TX.
+				d.getBiometrics().size();
+				d.getDocuments().size();
+				return d;
+			});
 			steps.step("lookup");
-			if (uinDraft.isEmpty()) {
+			if (Objects.isNull(draftSnapshot)) {
 				idrepoDraftLogger.error(IdRepoSecurityManager.getUser(), ID_REPO_DRAFT_SERVICE_IMPL,
 						UPDATE_DRAFT, "RID NOT FOUND IN DB | regId=" + registrationId);
 				throw new IdRepoAppException(NO_RECORD_FOUND);
 			}
 
-			UinDraft draftToUpdate = uinDraft.get();
-
-			if (Objects.isNull(draftToUpdate.getUinData())) {
+			boolean hadUinData = Objects.nonNull(draftSnapshot.getUinData());
+			if (!hadUinData) {
 				byte[] uinData = super.convertToBytes(request.getRequest().getIdentity());
-				draftToUpdate.setUinData(uinData);
-				draftToUpdate.setUinDataHash(securityManager.hash(uinData));
-				steps.step("merge");
-				updateDocumentsV2(request.getRequest(), draftToUpdate);
-				steps.step("documents");
-				draftToUpdate.setUpdatedBy(IdRepoSecurityManager.getUser());
-				draftToUpdate.setUpdatedDateTime(DateUtils2.getUTCCurrentDateTime());
+				draftSnapshot.setUinData(uinData);
+				draftSnapshot.setUinDataHash(securityManager.hash(uinData));
 			} else {
-				updateDemographicData(request, draftToUpdate);
-				steps.step("merge");
-				updateDocumentsV2(request.getRequest(), draftToUpdate);
-				steps.step("documents");
+				updateDemographicData(request, draftSnapshot);
 			}
+			steps.step("merge");
 
-			uinDraftRepo.save(draftToUpdate);
+			// Upload documents to S3 outside any DB transaction so idrepo-pool is never held during S3/KM I/O.
+			Uin updatedDocs = null;
+			if (Objects.nonNull(request.getRequest().getDocuments()) && !request.getRequest().getDocuments().isEmpty()) {
+				updatedDocs = mapper.convertValue(draftSnapshot, Uin.class);
+				String ridHash = objectStoreHelper.getRidHash(draftSnapshot.getRegId());
+				updatedDocs.setUinHash("_" + ridHash);
+				super.updateDocuments(ridHash, updatedDocs, request.getRequest(), true, true);
+			}
+			steps.step("documents");
+
+			final Uin finalUpdatedDocs = updatedDocs;
+			transactionTemplate.executeWithoutResult(status -> {
+				UinDraft managed = uinDraftRepo.findByRegId(registrationId)
+						.orElseThrow(() -> new IdRepoAppUncheckedException(NO_RECORD_FOUND));
+				managed.setUinData(draftSnapshot.getUinData());
+				managed.setUinDataHash(draftSnapshot.getUinDataHash());
+				if (!hadUinData) {
+					managed.setUpdatedBy(IdRepoSecurityManager.getUser());
+					managed.setUpdatedDateTime(DateUtils2.getUTCCurrentDateTime());
+				} else {
+					managed.setUpdatedBy(draftSnapshot.getUpdatedBy());
+					managed.setUpdatedDateTime(draftSnapshot.getUpdatedDateTime());
+				}
+				if (Objects.nonNull(finalUpdatedDocs)) {
+					updateBiometricAndDocumentDrafts(request.getRequest().getRegistrationId(), managed, finalUpdatedDocs);
+				}
+				uinDraftRepo.save(managed);
+			});
 			steps.step("save");
 			ok = true;
+		} catch (IdRepoAppUncheckedException e) {
+			idrepoDraftLogger.error(IdRepoSecurityManager.getUser(), ID_REPO_DRAFT_SERVICE_IMPL,
+					UPDATE_DRAFT, e.getMessage());
+			throw new IdRepoAppException(e.getErrorCode(), e.getErrorText(), e);
 		} catch (JSONException | IOException | InvalidJsonException e) {
 			idrepoDraftLogger.error(IdRepoSecurityManager.getUser(), ID_REPO_DRAFT_SERVICE_IMPL,
 					UPDATE_DRAFT, e.getMessage());
