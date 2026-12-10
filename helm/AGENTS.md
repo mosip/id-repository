@@ -2,7 +2,7 @@
 
 ```text
 helm/
-├─ identity/        id-repository-service :8090, probes /idrepository/v1/identity/actuator/health (startup), /health/liveness (liveness), /health/readiness (readiness); Service identity.idrepo serves all four prefixes
+├─ identity/        id-repository-service :8090, health /idrepository/v1/identity/actuator/health; Service identity.idrepo serves all four prefixes
 └─ idrepo-saltgen/  one-shot salt Job
 Order: DB deploy → saltgen (--wait --wait-for-jobs) → identity
 ```
