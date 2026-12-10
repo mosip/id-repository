@@ -98,6 +98,18 @@ public class IdRepoConfig extends IdRepoDataSourceConfig
     /** Queue capacity. */
     private int queueCapacity;
 
+	@Value("${" + IdRepoConstants.DRAFT_EXTRACT_TEMPLATE_CORE_POOL_SIZE + ":50}")
+	private int draftExtractCorePoolSize;
+
+	@Value("${" + IdRepoConstants.DRAFT_EXTRACT_TEMPLATE_MAX_POOL_SIZE + ":100}")
+	private int draftExtractMaxPoolSize;
+
+	@Value("${" + IdRepoConstants.DRAFT_EXTRACT_TEMPLATE_QUEUE_CAPACITY + ":1000}")
+	private int draftExtractQueueCapacity;
+
+	/** Backing pool for {@link #draftExtractExecutor()}; retained for queue monitoring. */
+	private ThreadPoolTaskExecutor draftExtractPool;
+
 	@Value("${" + IdRepoConstants.CREDENTIAL_AFTER_COMMIT_CORE_POOL_SIZE + ":25}")
 	private int credentialAfterCommitCorePoolSize;
 
@@ -375,6 +387,10 @@ public class IdRepoConfig extends IdRepoDataSourceConfig
 				logThreadQueueDetails(credentialIssuancePool,
 						credentialIssuancePool.getThreadPoolExecutor().getQueue().size(), monitoringLog);
 			}
+			if (draftExtractPool != null) {
+				logThreadQueueDetails(draftExtractPool,
+						draftExtractPool.getThreadPoolExecutor().getQueue().size(), monitoringLog);
+			}
 		}
 	}
 
@@ -399,6 +415,15 @@ public class IdRepoConfig extends IdRepoDataSourceConfig
 	 */
 	public DelegatingSecurityContextAsyncTaskExecutor taskExecutor() {
 		return new DelegatingSecurityContextAsyncTaskExecutor(threadPoolTaskExecutor());
+	}
+
+	/**
+	 * Dedicated pool for draft biometric extraction ({@code BiometricExtractionServiceImpl.extractTemplateDraft}),
+	 * isolated from live-identity / credential-issuance extraction on {@code withSecurityContext}.
+	 */
+	@Bean("draftExtractExecutor")
+	public DelegatingSecurityContextAsyncTaskExecutor draftExtractExecutor() {
+		return new DelegatingSecurityContextAsyncTaskExecutor(draftExtractThreadPool());
 	}
 
 	/**
@@ -461,9 +486,26 @@ public class IdRepoConfig extends IdRepoDataSourceConfig
 		executor.setMaxPoolSize(maxPoolSize);
 		executor.setQueueCapacity(queueCapacity);
 		executor.setThreadNamePrefix("idrepo-");
+		executor.setRejectedExecutionHandler(new ThreadPoolExecutor.CallerRunsPolicy());
 		configureThreadPoolExecutor(executor);
 		executor.initialize();
 		return executor;
+	}
+
+	private ThreadPoolTaskExecutor draftExtractThreadPool() {
+		if (draftExtractPool != null) {
+			return draftExtractPool;
+		}
+		ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
+		executor.setCorePoolSize(draftExtractCorePoolSize);
+		executor.setMaxPoolSize(draftExtractMaxPoolSize);
+		executor.setQueueCapacity(draftExtractQueueCapacity);
+		executor.setThreadNamePrefix("idrepo-draft-extract-");
+		executor.setRejectedExecutionHandler(new ThreadPoolExecutor.CallerRunsPolicy());
+		configureThreadPoolExecutor(executor);
+		executor.initialize();
+		draftExtractPool = executor;
+		return draftExtractPool;
 	}
 
 	private ThreadPoolTaskExecutor credentialAfterCommitThreadPool() {

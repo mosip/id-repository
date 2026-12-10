@@ -403,6 +403,18 @@ public class IdRepoConstants {
 	/** Config key: template extraction executor queue capacity. */
 	public static final String EXTRACT_TEMPLATE_QUEUE_CAPACITY = "mosip.idrepo.extract.template.queue-capacity";
 
+	/** Config key: draft biometric extraction executor core pool size ({@code draftExtractExecutor}). */
+	public static final String DRAFT_EXTRACT_TEMPLATE_CORE_POOL_SIZE =
+			"mosip.idrepo.draft.extract.template.core-pool-size";
+
+	/** Config key: draft biometric extraction executor max pool size ({@code draftExtractExecutor}). */
+	public static final String DRAFT_EXTRACT_TEMPLATE_MAX_POOL_SIZE =
+			"mosip.idrepo.draft.extract.template.max-pool-size";
+
+	/** Config key: draft biometric extraction executor queue capacity ({@code draftExtractExecutor}). */
+	public static final String DRAFT_EXTRACT_TEMPLATE_QUEUE_CAPACITY =
+			"mosip.idrepo.draft.extract.template.queue-capacity";
+
 	/**
 	 * Config key: post-commit credential orchestration executor core size.
 	 * Must stay separate from {@link #EXTRACT_TEMPLATE_CORE_POOL_SIZE} / {@code withSecurityContext}
