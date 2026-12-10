@@ -20,8 +20,6 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
-import org.springframework.transaction.annotation.Transactional;
-
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 import io.mosip.idrepository.core.constant.IdRepoConstants;
@@ -52,7 +50,6 @@ import io.mosip.kernel.core.util.CryptoUtil;
  * </p>
  */
 @Component
-@Transactional
 public class AnonymousProfileHelper {
 
 	/** Mosip logger. */
