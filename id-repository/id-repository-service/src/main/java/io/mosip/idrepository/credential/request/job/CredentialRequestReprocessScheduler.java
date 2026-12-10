@@ -54,7 +54,7 @@ public class CredentialRequestReprocessScheduler {
 	public void reprocessFailedRequests() {
 		List<CredentialEntity> claimed;
 		try {
-			claimed = credentialDao.claimForReprocess(REPROCESS_STATUSES, pageSize);
+			claimed = credentialDao.claimForReprocess(REPROCESS_STATUSES, maxRetries, pageSize);
 		} catch (Exception e) {
 			LOGGER.error(IdRepoSecurityManager.getUser(), getClass().getSimpleName(), "reprocessFailedRequests",
 					ExceptionUtils.getStackTrace(e));

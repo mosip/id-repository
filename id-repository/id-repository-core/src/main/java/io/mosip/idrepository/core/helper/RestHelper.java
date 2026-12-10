@@ -138,6 +138,13 @@ public class RestHelper {
 	@Value("${mosip.idrepo.rest.client.max-in-memory-size:20971520}")
 	private int maxInMemorySize;
 
+	/**
+	 * Fallback timeout (seconds) for {@link #requestSync(RestRequestDTO)} when the request DTO
+	 * does not specify a timeout, preventing indefinite thread blocking on hung downstream sockets.
+	 */
+	@Value("${mosip.idrepo.rest.default-timeout-seconds:60}")
+	private int defaultTimeoutSeconds = 60;
+
 	/** Structured logger for REST helper operations. */
 	private static final Logger mosipLogger = IdRepoLogger.getLogger(RestHelper.class);
 
@@ -202,6 +209,8 @@ public class RestHelper {
 				// *.rest.timeout values in MOSIP config are historically seconds (e.g. 100 ≈ 100s),
 				// despite older DTO comments saying ms. ofMillis breaks cryptomanager/audit calls.
 				response = request(request).timeout(Duration.ofSeconds(request.getTimeout())).block();
+			} else if (defaultTimeoutSeconds > 0) {
+				response = request(request).timeout(Duration.ofSeconds(defaultTimeoutSeconds)).block();
 			} else {
 				response = request(request).block();
 			}

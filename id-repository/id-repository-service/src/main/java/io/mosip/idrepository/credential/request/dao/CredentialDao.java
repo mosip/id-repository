@@ -54,7 +54,7 @@ public class CredentialDao {
 	 * @param pageSize    max rows to claim
 	 * @return locked rows ready for {@link io.mosip.idrepository.pipeline.CredentialIssuanceProcessor}
 	 */
-	public List<CredentialEntity> claimForReprocess(String[] statusCodes, int pageSize) {
-		return credentialRepo.findCredentialByStatusCodes(statusCodes, pageSize);
+	public List<CredentialEntity> claimForReprocess(String[] statusCodes, int maxRetries, int pageSize) {
+		return credentialRepo.findCredentialByStatusCodesForReprocess(statusCodes, maxRetries, pageSize);
 	}
 }
