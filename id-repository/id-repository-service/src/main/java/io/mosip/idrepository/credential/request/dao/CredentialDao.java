@@ -48,6 +48,16 @@ public class CredentialDao {
 	}
 
 	/**
+	 * Checks for a queue row without loading (and decrypting) its payload.
+	 *
+	 * @param requestId primary key of {@code credential_transaction}
+	 * @return {@code true} when the request id is already used
+	 */
+	public boolean existsById(String requestId) {
+		return credentialRepo.existsById(requestId);
+	}
+
+	/**
 	 * Claims up to {@code pageSize} FAILED/RETRY rows with {@code FOR UPDATE SKIP LOCKED}.
 	 *
 	 * @param statusCodes statuses eligible for reprocess

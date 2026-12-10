@@ -2,6 +2,7 @@ package io.mosip.idrepository.manager;
 
 import io.mosip.kernel.core.util.DateUtils2;
 import static io.mosip.idrepository.core.constant.IdRepoConstants.CREDENTIAL_STATUS_UPDATE_TOPIC;
+import static io.mosip.idrepository.core.constant.IdRepoConstants.ENABLE_CONVENTION_BASED_ID;
 import static io.mosip.idrepository.core.constant.IdRepoConstants.SPLITTER;
 import static io.mosip.idrepository.core.constant.IdRepoConstants.UIN_REFID;
 
@@ -28,6 +29,7 @@ import io.mosip.idrepository.core.constant.CredentialRequestStatusLifecycle;
 import io.mosip.idrepository.core.dto.CredentialIssueRequestWrapperDto;
 import io.mosip.idrepository.core.dto.CredentialIssueResponse;
 import io.mosip.idrepository.core.entity.CredentialRequestStatus;
+import io.mosip.idrepository.credential.request.dao.CredentialDao;
 import io.mosip.idrepository.pipeline.CredentialPipelineContext;
 import io.mosip.idrepository.pipeline.PendingCredentialSync;
 import io.mosip.idrepository.pipeline.PendingVidNotify;
@@ -81,6 +83,15 @@ public class CredentialStatusManager {
 	@Autowired
 	@Lazy
 	private CredentialServiceManager credManager;
+
+	/** Used to check whether a credential request id is already taken. */
+	@Autowired
+	@Lazy
+	private CredentialDao credentialDao;
+
+	/** When {@code true}, the registration id is used as the credential request id. */
+	@Value("${" + ENABLE_CONVENTION_BASED_ID + ":false}")
+	private boolean enableConventionBasedId;
 
 	@Autowired
 	private ObjectMapper mapper;
@@ -211,17 +222,19 @@ public class CredentialStatusManager {
 				.filter(row -> CredentialRequestStatusLifecycle.NEW.toString().equals(row.getStatus()))
 				.toList();
 		for (CredentialRequestStatus credentialRequestStatus : newRows) {
+			String priorRequestId = credentialRequestStatus.getRequestId();
+			String issueRequestId = resolveIssueRequestId(isUpdate, requestId, priorRequestId);
 			// Cancel only a *prior* issuance on UPDATE. CREATE has nothing to invalidate.
-			// With convention-based requestIds (RID reused), cancelId == issueRequestId —
-			// publishing INVALID then re-issuing the same id races partner STORED and leaves
-			// credential_transaction INVALID (seen as ~8% of auth rows in posttests).
-			maybeCancelPriorIssuedRequest(isUpdate, requestId, credentialRequestStatus.getRequestId());
+			// Never cancel the id about to be issued: publishing INVALID then issuing the same id
+			// races partner STORED and leaves credential_transaction INVALID
+			// (seen as ~8% of auth rows in posttests).
+			maybeCancelPriorIssuedRequest(isUpdate, priorRequestId, issueRequestId);
 			CredentialPipelineContext.set(plainUin, encryptedUin, triggerAction);
 			try {
 				credManager.notifyUinCredential(plainUin, credentialRequestStatus.getIdExpiryTimestamp(), activeStatus,
 						isUpdate, null, uinHashSaltRepo::retrieveSaltById, this::credentialRequestResponseConsumer,
 						this::idaEventConsumer, List.of(credentialRequestStatus.getPartnerId()),
-						credentialRequestStatus.getRequestId());
+						issueRequestId);
 				deleteDummyPartner(credentialRequestStatus);
 			} finally {
 				CredentialPipelineContext.clear();
@@ -230,26 +243,47 @@ public class CredentialStatusManager {
 	}
 
 	/**
+	 * Picks the credential request id for the next issuance.
+	 * <p>
+	 * CREATE keeps the id on the status row. On UPDATE that id belongs to the previous issuance and
+	 * credreq rejects it as a duplicate, which would leave partners with the old identity data. An
+	 * UPDATE therefore uses its own registration id (when convention-based ids are enabled and the
+	 * id is unused), otherwise a generated id.
+	 * </p>
+	 *
+	 * @param isUpdate          {@code true} for identity update re-issue
+	 * @param pipelineRequestId registration id of the current change; may be {@code null}
+	 * @param priorRequestId    request id on the status row; may be {@code null}
+	 * @return request id to issue with; {@code null} only for CREATE without a request id
+	 */
+	private String resolveIssueRequestId(boolean isUpdate, String pipelineRequestId, String priorRequestId) {
+		if (!isUpdate) {
+			return priorRequestId;
+		}
+		if (enableConventionBasedId && StringUtils.isNotEmpty(pipelineRequestId)
+				&& !credentialDao.existsById(pipelineRequestId)) {
+			return pipelineRequestId;
+		}
+		return UUID.randomUUID().toString();
+	}
+
+	/**
 	 * Publishes {@code INVALID} for a previous credential request when re-issuing on UPDATE.
 	 * <p>
-	 * Skips when {@code isUpdate} is false (CREATE), when there is no cancel target, or when
-	 * the cancel target is the same id about to be notified (convention-based RID reuse).
+	 * Skips when {@code isUpdate} is false (CREATE), when there is no prior request, or when
+	 * the prior id is the same id about to be issued.
 	 * Expire/block paths still call {@link #cancelIssuedRequest(String)} directly.
 	 * </p>
 	 *
-	 * @param isUpdate        {@code true} for identity update re-issue
-	 * @param pipelineRequestId request id from {@link PendingCredentialSync} (often RID)
-	 * @param issueRequestId  request id on the NEW status row (issued to credreq next)
+	 * @param isUpdate       {@code true} for identity update re-issue
+	 * @param priorRequestId request id of the previous issuance, from the status row
+	 * @param issueRequestId request id about to be issued to credreq
 	 */
-	private void maybeCancelPriorIssuedRequest(boolean isUpdate, String pipelineRequestId, String issueRequestId) {
-		if (!isUpdate) {
+	private void maybeCancelPriorIssuedRequest(boolean isUpdate, String priorRequestId, String issueRequestId) {
+		if (!isUpdate || Objects.equals(priorRequestId, issueRequestId)) {
 			return;
 		}
-		String cancelId = pipelineRequestId != null ? pipelineRequestId : issueRequestId;
-		if (cancelId == null || Objects.equals(cancelId, issueRequestId)) {
-			return;
-		}
-		cancelIssuedRequest(cancelId);
+		cancelIssuedRequest(priorRequestId);
 	}
 
 	private void processDeletedRowsForIndividual(String plainUin, String encryptedUin, String requestId,
