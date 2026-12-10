@@ -1028,6 +1028,7 @@ public class IdRepoServiceImpl implements IdRepoService<IdRequestDTO, Uin> {
 		Set<String> attribute = new HashSet<>();
 
 		replaceArrayHandleFields(inputData, dbData, attribute);
+		mergeMultilingualFields(inputData, dbData, attribute);
 		comparisonResult = JSONCompare.compareJSON(inputData.jsonString(), dbData.jsonString(), JSONCompareMode.LENIENT);
 
 		if (comparisonResult.isMissingOnField()) {
@@ -1099,6 +1100,98 @@ public class IdRepoServiceImpl implements IdRepoService<IdRequestDTO, Uin> {
 			}
 		}
 		return true;
+	}
+
+	/**
+	 * Merges multilingual list fields directly by {@code language} (case-insensitive) instead of
+	 * relying on {@code JSONCompare} path-to-JsonPath rewrites. Entries supplied in the request
+	 * replace the matching stored language entry (keeping the stored entry if the request's
+	 * {@code value} is {@code null}), new languages are appended, and stored entries for languages
+	 * omitted from the request are preserved in both {@code dbData} and {@code inputData} so the
+	 * final LENIENT comparison converges.
+	 *
+	 * @param inputData request identity JSON; aligned in place for omitted languages / null values
+	 * @param dbData    stored identity JSON; updated in place
+	 * @param attribute names of changed attributes; modified fields are added
+	 */
+	@SuppressWarnings("unchecked")
+	private void mergeMultilingualFields(DocumentContext inputData, DocumentContext dbData, Set<String> attribute) {
+		Map<String, Object> inputMap = inputData.read(ROOT, Map.class);
+		Map<String, Object> dbMap = dbData.read(ROOT, Map.class);
+		for (Map.Entry<String, Object> entry : inputMap.entrySet()) {
+			String fieldName = entry.getKey();
+			if (!isMultilingualList(entry.getValue())) {
+				continue;
+			}
+			List<Map<String, Object>> inputList = (List<Map<String, Object>>) entry.getValue();
+			Object existing = dbMap.get(fieldName);
+			if (!isMultilingualList(existing)) {
+				if (existing == null) {
+					dbData.put(ROOT, fieldName, copyMultilingualList(inputList));
+					attribute.add(fieldName);
+				}
+				continue;
+			}
+			List<Map<String, Object>> dbList = (List<Map<String, Object>>) existing;
+			List<Map<String, Object>> merged = copyMultilingualList(dbList);
+
+			boolean changed = false;
+			for (Map<String, Object> inputEntry : inputList) {
+				String lang = Objects.toString(inputEntry.get(LANGUAGE), null);
+				int matchIndex = findLanguageIndex(merged, lang);
+				if (matchIndex >= 0) {
+					if (inputEntry.get(VALUE) == null) {
+						continue;
+					}
+					Map<String, Object> replacement = new LinkedHashMap<>(inputEntry);
+					if (!Objects.equals(merged.get(matchIndex), replacement)) {
+						merged.set(matchIndex, replacement);
+						changed = true;
+					}
+				} else {
+					merged.add(new LinkedHashMap<>(inputEntry));
+					changed = true;
+				}
+			}
+
+			if (changed) {
+				dbData.put(ROOT, fieldName, merged);
+				attribute.add(fieldName);
+			}
+			if (!Objects.equals(inputList, merged)) {
+				inputData.put(ROOT, fieldName, copyMultilingualList(merged));
+			}
+		}
+	}
+
+	private boolean isMultilingualList(Object value) {
+		if (!(value instanceof List<?> list) || list.isEmpty()) {
+			return false;
+		}
+		for (Object item : list) {
+			if (!(item instanceof Map<?, ?> map) || !map.containsKey(LANGUAGE) || map.get(LANGUAGE) == null) {
+				return false;
+			}
+		}
+		return true;
+	}
+
+	private int findLanguageIndex(List<Map<String, Object>> list, String language) {
+		for (int i = 0; i < list.size(); i++) {
+			Object existingLang = list.get(i).get(LANGUAGE);
+			if (existingLang != null && StringUtils.equalsIgnoreCase(existingLang.toString(), language)) {
+				return i;
+			}
+		}
+		return -1;
+	}
+
+	private List<Map<String, Object>> copyMultilingualList(List<Map<String, Object>> list) {
+		List<Map<String, Object>> copy = new ArrayList<>(list.size());
+		for (Map<String, Object> item : list) {
+			copy.add(new LinkedHashMap<>(item));
+		}
+		return copy;
 	}
 
 	/**
