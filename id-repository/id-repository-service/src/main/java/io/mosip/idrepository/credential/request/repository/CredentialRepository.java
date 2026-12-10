@@ -116,4 +116,17 @@ public interface CredentialRepository extends BaseRepository<CredentialEntity, S
 	@Query(value = "SELECT * FROM credential_transaction ct"
 			+ " WHERE ct.status_code in :statusCodes ORDER BY upd_dtimes FOR UPDATE SKIP LOCKED LIMIT :pageSize", nativeQuery = true)
 	List<CredentialEntity> findCredentialByStatusCodes(@Param("statusCodes") String[] statusCodes, @Param("pageSize") int pageSize);
+
+	/**
+	 * Dequeues up to {@code pageSize} retry-eligible rows ({@code trn_retry_count < maxRetries})
+	 * using {@code FOR UPDATE SKIP LOCKED}, ordered by {@code upd_dtimes}, so exhausted rows
+	 * cannot starve newer retryable credentials.
+	 */
+	@Transactional("credentialTransactionManager")
+	@Query(value = "SELECT * FROM credential_transaction ct"
+			+ " WHERE ct.status_code in :statusCodes"
+			+ " AND (ct.trn_retry_count IS NULL OR ct.trn_retry_count < :maxRetries)"
+			+ " ORDER BY upd_dtimes FOR UPDATE SKIP LOCKED LIMIT :pageSize", nativeQuery = true)
+	List<CredentialEntity> findCredentialByStatusCodesForReprocess(@Param("statusCodes") String[] statusCodes,
+			@Param("maxRetries") int maxRetries, @Param("pageSize") int pageSize);
 }

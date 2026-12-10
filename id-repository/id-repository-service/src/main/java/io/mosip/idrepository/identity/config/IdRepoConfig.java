@@ -140,6 +140,18 @@ public class IdRepoConfig extends IdRepoDataSourceConfig
 	/** Backing pool for {@link #credentialIssuanceExecutor()}; retained for queue monitoring. */
 	private ThreadPoolTaskExecutor credentialIssuancePool;
 
+	@Value("${" + IdRepoConstants.IDENTITY_EXECUTOR_QUEUE_CAPACITY + ":2000}")
+	private int identityExecutorQueueCapacity = 2000;
+
+	@Value("${" + IdRepoConstants.WEBSUB_EXECUTOR_QUEUE_CAPACITY + ":2000}")
+	private int webSubExecutorQueueCapacity = 2000;
+
+	@Value("${" + IdRepoConstants.CREDENTIAL_STATUS_JOB_QUEUE_CAPACITY + ":2000}")
+	private int credentialStatusJobQueueCapacity = 2000;
+
+	@Value("${" + IdRepoConstants.ANONYMOUS_PROFILE_QUEUE_CAPACITY + ":1000}")
+	private int anonymousProfileQueueCapacity = 1000;
+
 	/**
 	 * @return db
 	 */
@@ -284,6 +296,8 @@ public class IdRepoConfig extends IdRepoDataSourceConfig
 	    ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
 	    executor.setCorePoolSize(Math.floorDiv(EnvUtil.getActiveAsyncThreadCount(), 4));
 	    executor.setMaxPoolSize(EnvUtil.getActiveAsyncThreadCount());
+	    executor.setQueueCapacity(identityExecutorQueueCapacity);
+	    executor.setRejectedExecutionHandler(new ThreadPoolExecutor.CallerRunsPolicy());
 	    executor.setThreadNamePrefix("idrepo-identity-");
 	    executor.setWaitForTasksToCompleteOnShutdown(true);
 	    configureThreadPoolExecutor(executor);
@@ -302,6 +316,8 @@ public class IdRepoConfig extends IdRepoDataSourceConfig
 	    ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
 	    executor.setCorePoolSize(Math.floorDiv(EnvUtil.getActiveAsyncThreadCount(), 4));
 	    executor.setMaxPoolSize(EnvUtil.getActiveAsyncThreadCount());
+	    executor.setQueueCapacity(webSubExecutorQueueCapacity);
+	    executor.setRejectedExecutionHandler(new ThreadPoolExecutor.CallerRunsPolicy());
 	    executor.setThreadNamePrefix("idrepo-websub-");
 	    executor.setWaitForTasksToCompleteOnShutdown(true);
 	    configureThreadPoolExecutor(executor);
@@ -320,6 +336,8 @@ public class IdRepoConfig extends IdRepoDataSourceConfig
 	    ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
 	    executor.setCorePoolSize(Math.floorDiv(EnvUtil.getActiveAsyncThreadCount(), 4));
 	    executor.setMaxPoolSize(EnvUtil.getActiveAsyncThreadCount());
+	    executor.setQueueCapacity(credentialStatusJobQueueCapacity);
+	    executor.setRejectedExecutionHandler(new ThreadPoolExecutor.CallerRunsPolicy());
 	    executor.setThreadNamePrefix("idrepo-cred-status-job-");
 	    executor.setWaitForTasksToCompleteOnShutdown(true);
 	    configureThreadPoolExecutor(executor);
@@ -338,6 +356,8 @@ public class IdRepoConfig extends IdRepoDataSourceConfig
 	    ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
 	    executor.setCorePoolSize(Math.floorDiv(EnvUtil.getActiveAsyncThreadCount(), 4));
 	    executor.setMaxPoolSize(EnvUtil.getActiveAsyncThreadCount());
+	    executor.setQueueCapacity(anonymousProfileQueueCapacity);
+	    executor.setRejectedExecutionHandler(new ThreadPoolExecutor.DiscardOldestPolicy());
 	    executor.setThreadNamePrefix("idrepo-identity-anonymousprofile-");
 	    executor.setWaitForTasksToCompleteOnShutdown(true);
 	    configureThreadPoolExecutor(executor);

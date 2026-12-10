@@ -415,6 +415,22 @@ public class IdRepoConstants {
 	public static final String DRAFT_EXTRACT_TEMPLATE_QUEUE_CAPACITY =
 			"mosip.idrepo.draft.extract.template.queue-capacity";
 
+	/** Config key: primary identity async executor queue capacity ({@code executor}). */
+	public static final String IDENTITY_EXECUTOR_QUEUE_CAPACITY =
+			"mosip.idrepo.identity.executor.queue-capacity";
+
+	/** Config key: WebSub helper async executor queue capacity ({@code webSubHelperExecutor}). */
+	public static final String WEBSUB_EXECUTOR_QUEUE_CAPACITY =
+			"mosip.idrepo.websub.executor.queue-capacity";
+
+	/** Config key: credential status job executor queue capacity ({@code credentialStatusManagerJobExecutor}). */
+	public static final String CREDENTIAL_STATUS_JOB_QUEUE_CAPACITY =
+			"mosip.idrepo.credential.status-job.queue-capacity";
+
+	/** Config key: anonymous profile async executor queue capacity ({@code anonymousProfileExecutor}). */
+	public static final String ANONYMOUS_PROFILE_QUEUE_CAPACITY =
+			"mosip.idrepo.anonymous-profile.queue-capacity";
+
 	/**
 	 * Config key: post-commit credential orchestration executor core size.
 	 * Must stay separate from {@link #EXTRACT_TEMPLATE_CORE_POOL_SIZE} / {@code withSecurityContext}
