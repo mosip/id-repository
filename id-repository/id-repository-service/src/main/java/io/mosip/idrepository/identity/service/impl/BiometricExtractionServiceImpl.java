@@ -162,7 +162,7 @@ public class BiometricExtractionServiceImpl implements BiometricExtractionServic
 	 *         {@code UNKNOWN_ERROR} for any other failure
 	 */
 	@Override
-	@Async("withSecurityContext")
+	@Async("draftExtractExecutor")
 	public CompletableFuture<List<BIR>> extractTemplateDraft(String ridHash, String fileName,
 			String extractionType, String extractionFormat, List<BIR> birsForModality) throws IdRepoAppException {
 		long startNanos = System.nanoTime();
