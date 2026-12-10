@@ -67,7 +67,7 @@ springServicePort: 8090
 startupProbe:
   enabled: true
   httpGet:
-    path: /idrepository/v1/identity/actuator/health/liveness
+    path: /idrepository/v1/identity/actuator/health
     port: 8090
   initialDelaySeconds: 0
   periodSeconds: 10
