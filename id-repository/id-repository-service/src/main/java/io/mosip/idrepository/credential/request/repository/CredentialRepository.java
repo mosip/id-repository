@@ -66,7 +66,7 @@ public interface CredentialRepository extends BaseRepository<CredentialEntity, S
 	 * @param pageable   pagination parameters
 	 * @return locked page of queue rows
 	 */
-	@Transactional
+	@Transactional("credentialTransactionManager")
 	@Lock(value = LockModeType.PESSIMISTIC_WRITE)
 	@QueryHints({ @QueryHint(name = "jakarta.persistence.lock.timeout", value = "1") })
 	@Query("select c from CredentialEntity c where c.statusCode=:statusCode")
@@ -83,7 +83,7 @@ public interface CredentialRepository extends BaseRepository<CredentialEntity, S
 	 * @param pageSize   maximum number of rows to return
 	 * @return list of locked queue rows ready for processing
 	 */
-	@Transactional
+	@Transactional("credentialTransactionManager")
 	@Query(value = "SELECT * FROM credential_transaction ct"
 			+ " WHERE ct.status_code=:statusCode ORDER BY cr_dtimes FOR UPDATE SKIP LOCKED LIMIT :pageSize", nativeQuery = true)
 	List<CredentialEntity> findCredentialByStatusCode(@Param("statusCode") String statusCode, @Param("pageSize") int pageSize);
@@ -95,7 +95,7 @@ public interface CredentialRepository extends BaseRepository<CredentialEntity, S
 	 * @param pageable    pagination parameters
 	 * @return locked page of queue rows for reprocess or multi-status batch
 	 */
-	@Transactional
+	@Transactional("credentialTransactionManager")
 	@Lock(value = LockModeType.PESSIMISTIC_WRITE)
 	@QueryHints({ @QueryHint(name = "jakarta.persistence.lock.timeout", value = "1") })
 	@Query("SELECT crdn FROM CredentialEntity crdn WHERE crdn.statusCode in :statusCodes ")
@@ -112,7 +112,7 @@ public interface CredentialRepository extends BaseRepository<CredentialEntity, S
 	 * @param pageSize    maximum number of rows to return
 	 * @return list of locked queue rows
 	 */
-	@Transactional
+	@Transactional("credentialTransactionManager")
 	@Query(value = "SELECT * FROM credential_transaction ct"
 			+ " WHERE ct.status_code in :statusCodes ORDER BY upd_dtimes FOR UPDATE SKIP LOCKED LIMIT :pageSize", nativeQuery = true)
 	List<CredentialEntity> findCredentialByStatusCodes(@Param("statusCodes") String[] statusCodes, @Param("pageSize") int pageSize);
