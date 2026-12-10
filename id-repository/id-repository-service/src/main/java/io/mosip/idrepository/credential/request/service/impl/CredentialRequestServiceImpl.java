@@ -442,8 +442,10 @@ public class CredentialRequestServiceImpl implements CredentialRequestService {
 	 * Fail-closed against out-of-order or hostile callbacks:
 	 * </p>
 	 * <ul>
-	 * <li>Applies only when the row is currently {@link CredentialStatusCode#ISSUED}
-	 * (credential was issued and is awaiting partner ack).</li>
+	 * <li>Applies only when the row is currently {@link CredentialStatusCode#ISSUED} (credential was
+	 * issued and is awaiting partner ack) or already holds a partner status. Partners send several
+	 * statuses in turn (for example print sends {@code RECEIVED} then {@code PRINTED}), so a partner
+	 * status may be followed by another one.</li>
 	 * <li>Idempotent when the row already has the same status as the event.</li>
 	 * <li>Does not overwrite {@code CANCELLED}, {@code NEW}, {@code FAILED}, or {@code RETRY}.</li>
 	 * <li>Rejects blank event status and event statuses that collide with internal lifecycle codes.</li>
@@ -533,10 +535,14 @@ public class CredentialRequestServiceImpl implements CredentialRequestService {
 					"Idempotent status callback requestId=" + requestId + " status=" + eventStatus);
 			return false;
 		}
-		if (currentStatus == null || !CredentialStatusCode.ISSUED.name().equalsIgnoreCase(currentStatus)) {
+		// ISSUED awaits the first partner ack; a partner status may be followed by the next one.
+		// Internal statuses (NEW, CANCELLED, FAILED, RETRY) stay owned by credential-request.
+		if (currentStatus == null || (!CredentialStatusCode.ISSUED.name().equalsIgnoreCase(currentStatus)
+				&& isInternalLifecycleStatus(currentStatus))) {
 			LOGGER.warn(IdRepoSecurityManager.getUser(), CREDENTIAL_SERVICE, UPDATE_STATUS_CREDENTIAL,
 					"Skipping status callback for requestId=" + requestId + " currentStatus=" + currentStatus
-							+ " eventStatus=" + eventStatus + "; only ISSUED accepts partner updates");
+							+ " eventStatus=" + eventStatus
+							+ "; only ISSUED or a partner status accepts partner updates");
 			return false;
 		}
 		return true;
