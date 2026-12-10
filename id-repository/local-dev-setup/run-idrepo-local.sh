@@ -159,7 +159,7 @@ Run: $0 rebuild"
 mvn_package() {
   info "Building id-repository-service..."
   # Full package lifecycle so git-commit-id (validate) + spring-boot:build-info run.
-  (cd "$MAVEN_PARENT" && mvn -pl id-repository-service clean package -Dmaven.test.skip=true -Dgpg.skip=true -Dmaven.javadoc.skip=true)
+  (cd "$MAVEN_PARENT" && mvn -pl id-repository-service -am clean package -Dmaven.test.skip=true -Dgpg.skip=true -Dmaven.javadoc.skip=true)
 }
 
 cmd_rebuild() {

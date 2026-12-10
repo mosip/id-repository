@@ -80,9 +80,9 @@ livenessProbe:
     path: /idrepository/v1/identity/actuator/health
     port: 8090
   initialDelaySeconds: 20
-  periodSeconds: 10
-  timeoutSeconds: 5
-  failureThreshold: 6
+  periodSeconds: 15
+  timeoutSeconds: 10
+  failureThreshold: 10
   successThreshold: 1
 readinessProbe:
   enabled: true
@@ -90,8 +90,8 @@ readinessProbe:
     path: /idrepository/v1/identity/actuator/health
     port: 8090
   initialDelaySeconds: 0
-  periodSeconds: 10
-  timeoutSeconds: 5
+  periodSeconds: 15
+  timeoutSeconds: 10
   failureThreshold: 6
   successThreshold: 1
 ##

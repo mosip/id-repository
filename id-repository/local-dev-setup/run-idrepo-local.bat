@@ -297,7 +297,7 @@ echo Building id-repository-service...
 pushd "%MAVEN_PARENT%"
 REM Full package lifecycle so git-commit-id (validate) + spring-boot:build-info run;
 REM cherry-picked compile/jar/repackage skips META-INF/build-info.properties and git.properties.
-call mvn -pl id-repository-service clean package -Dmaven.test.skip=true -Dgpg.skip=true -Dmaven.javadoc.skip=true
+call mvn -pl id-repository-service -am clean package -Dmaven.test.skip=true -Dgpg.skip=true -Dmaven.javadoc.skip=true
 set "RC=!errorlevel!"
 popd
 if not "!RC!"=="0" (
