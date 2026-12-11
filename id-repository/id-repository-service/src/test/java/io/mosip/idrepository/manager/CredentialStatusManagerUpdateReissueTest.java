@@ -86,6 +86,9 @@ public class CredentialStatusManagerUpdateReissueTest {
 		EnvUtil.setUinActiveStatus(previousActiveStatus);
 	}
 
+	/**
+	 * Verifies that reissuance uses the update registration ID and invalidates only the previous request.
+	 */
 	@Test
 	public void updateIssuesWithUpdateRidAndCancelsPreviousRequest() {
 		givenRows(row("partner-1", CREATE_RID));
@@ -97,6 +100,7 @@ public class CredentialStatusManagerUpdateReissueTest {
 		verify(credManager, never()).updateEventProcessingStatus(eq(UPDATE_RID), anyString(), anyString());
 	}
 
+	/** Verifies that reissuance generates a new request ID when the supplied registration ID is in use. */
 	@Test
 	public void updateWithAlreadyUsedRidIssuesWithGeneratedId() {
 		givenRows(row("partner-1", CREATE_RID));
@@ -109,6 +113,7 @@ public class CredentialStatusManagerUpdateReissueTest {
 		assertNotEquals(CREATE_RID, issued);
 	}
 
+	/** Verifies that reissuance generates a new request ID when the update has no registration ID. */
 	@Test
 	public void updateWithoutRegistrationIdIssuesWithGeneratedId() {
 		givenRows(row("partner-1", CREATE_RID));
@@ -120,6 +125,10 @@ public class CredentialStatusManagerUpdateReissueTest {
 		assertNotEquals(CREATE_RID, issued);
 	}
 
+	/**
+	 * Verifies that disabling convention-based IDs makes reissuance use a generated ID
+	 * distinct from both the update registration ID and the previous request ID.
+	 */
 	@Test
 	public void updateWithConventionBasedIdDisabledIssuesWithGeneratedId() {
 		ReflectionTestUtils.setField(credentialStatusManager, "enableConventionBasedId", false);
@@ -133,6 +142,10 @@ public class CredentialStatusManagerUpdateReissueTest {
 		assertNotEquals("prior-uuid", issued);
 	}
 
+	/**
+	 * Verifies that the first partner uses the update registration ID and the second partner
+	 * gets a new request ID once that registration ID is in use.
+	 */
 	@Test
 	public void updateWithTwoPartnerRowsUsesDifferentIds() {
 		givenRows(row("partner-1", CREATE_RID), row("partner-2", "other-prior"));
@@ -148,6 +161,7 @@ public class CredentialStatusManagerUpdateReissueTest {
 		assertNotEquals("other-prior", issued.get(1));
 	}
 
+	/** Verifies that initial issuance uses the existing row's request ID and skips cancellation. */
 	@Test
 	public void createKeepsRowRequestIdAndDoesNotCancel() {
 		givenRows(row("partner-1", CREATE_RID));

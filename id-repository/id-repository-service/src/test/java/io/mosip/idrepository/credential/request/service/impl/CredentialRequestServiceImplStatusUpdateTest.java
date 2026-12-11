@@ -59,6 +59,7 @@ public class CredentialRequestServiceImplStatusUpdateTest {
 		EnvUtil.setDateTimePattern(previousDateTimePattern);
 	}
 
+	/** Verifies that a partner callback persists the transition from {@code ISSUED} to {@code RECEIVED}. */
 	@Test
 	public void issuedAcceptsPartnerStatus() throws Exception {
 		row.setStatusCode("ISSUED");
@@ -67,6 +68,7 @@ public class CredentialRequestServiceImplStatusUpdateTest {
 		verify(credentialDao).save(row);
 	}
 
+	/** Verifies that a {@code PRINTED} callback advances a request from {@code RECEIVED}. */
 	@Test
 	public void partnerStatusAcceptsNextPartnerStatus() throws Exception {
 		row.setStatusCode("ISSUED");
@@ -75,31 +77,37 @@ public class CredentialRequestServiceImplStatusUpdateTest {
 		assertEquals("PRINTED", row.getStatusCode());
 	}
 
+	/** Verifies that a {@code RECEIVED} callback leaves a {@code NEW} request untouched and skips saving. */
 	@Test
 	public void newIsNotOverwrittenByPartner() throws Exception {
 		assertNotOverwritten("NEW", "RECEIVED");
 	}
 
+	/** Verifies that a {@code PRINTED} callback leaves a {@code CANCELLED} request untouched and skips saving. */
 	@Test
 	public void cancelledIsNotOverwrittenByPartner() throws Exception {
 		assertNotOverwritten("CANCELLED", "PRINTED");
 	}
 
+	/** Verifies that a {@code STORED} callback leaves a {@code FAILED} request untouched and skips saving. */
 	@Test
 	public void failedIsNotOverwrittenByPartner() throws Exception {
 		assertNotOverwritten("FAILED", "STORED");
 	}
 
+	/** Verifies that a {@code STORED} callback leaves a {@code RETRY} request untouched and skips saving. */
 	@Test
 	public void retryIsNotOverwrittenByPartner() throws Exception {
 		assertNotOverwritten("RETRY", "STORED");
 	}
 
+	/** Verifies that a partner callback carrying the internal status {@code ISSUED} is ignored. */
 	@Test
 	public void partnerCannotSetInternalStatus() throws Exception {
 		assertNotOverwritten("RECEIVED", "ISSUED");
 	}
 
+	/** Verifies that a duplicate {@code PRINTED} callback does not trigger another save. */
 	@Test
 	public void sameStatusIsIgnored() throws Exception {
 		assertNotOverwritten("PRINTED", "PRINTED");
