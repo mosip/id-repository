@@ -936,25 +936,28 @@ public class IdRepoDraftServiceImpl extends IdRepoServiceImpl
 	 *         applied; {@code NO_RECORD_FOUND} when the identity cannot be found
 	 */
 	private UinDraft getDraftForExistingUin(String registrationId, String uin) throws IdRepoAppException {
-		// Only an existing draft for this regId blocks. UIN history is not checked here: a
-		// committed packet may be reprocessed with its existing UIN instead of a new one.
+		// An existing draft for this regId blocks. A committed packet may still be reprocessed
+		// with its existing UIN, as long as it is the latest RID applied (checked below).
 		if (uinDraftRepo.existsByRegId(registrationId)) {
 			idrepoDraftLogger.error(IdRepoSecurityManager.getUser(), ID_REPO_DRAFT_SERVICE_IMPL,
 					CREATE_DRAFT, "RID ALREADY EXIST | regId=" + registrationId);
 			throw new IdRepoAppException(RECORD_EXISTS);
 		}
 
-		Uin liveUin = null;
-		if (Objects.isNull(uin) && super.uinHistoryRepo.existsByRegId(registrationId)) {
-			// If RID is there in UIN history then the RID is already processed.
-			// But it may not be latest RID. To check the same we need to check in the UIN table as well.
-			// If it is not the latest, reprocessing is not allowed.
-			if (!super.uinRepo.existsByRegId(registrationId)) {
-				idrepoDraftLogger.error(IdRepoSecurityManager.getUser(), ID_REPO_DRAFT_SERVICE_IMPL,
-						CREATE_DRAFT, "REQUESTED RID IS OLDER THAN THE LATEST PROCESSED RID | regId=" + registrationId);
-				throw new IdRepoAppException(RID_OLDER_THAN_LATEST_PROCESSED);
-			}
+		// If RID is there in UIN history then the RID is already processed. But it may not be
+		// the latest RID: every publish sets uin.reg_id to the RID it published, so a processed
+		// RID that is no longer in the UIN table has been superseded and must not be reprocessed.
+		// This applies with or without a UIN: an UPDATE packet is reprocessed with its UIN, and
+		// letting it through would publish the older data over the newer update.
+		boolean alreadyProcessed = super.uinHistoryRepo.existsByRegId(registrationId);
+		if (alreadyProcessed && !super.uinRepo.existsByRegId(registrationId)) {
+			idrepoDraftLogger.error(IdRepoSecurityManager.getUser(), ID_REPO_DRAFT_SERVICE_IMPL,
+					CREATE_DRAFT, "REQUESTED RID IS OLDER THAN THE LATEST PROCESSED RID | regId=" + registrationId);
+			throw new IdRepoAppException(RID_OLDER_THAN_LATEST_PROCESSED);
+		}
 
+		Uin liveUin = null;
+		if (Objects.isNull(uin) && alreadyProcessed) {
 			// Decrypt the UIN so the save interceptor can re-encrypt it via getUinToEncrypt.
 			liveUin = loadLiveUinByRegId(registrationId);
 			if (liveUin == null) {

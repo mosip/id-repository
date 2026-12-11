@@ -201,10 +201,18 @@ public class CredentialRequestServiceImpl implements CredentialRequestService {
 	 * {@code rid} as the primary key instead of generating a new ID.
 	 * </p>
 	 * <p>
-	 * Duplicate guard: if {@code rid} already exists in {@code credential_transaction}, the call
-	 * fails with {@link CredentialRequestErrorCodes#REQUEST_ID_ALREADY_EXISTS} and does not
-	 * overwrite the row, reset status to {@code NEW}, or re-issue under the same id. Use the
-	 * retrigger / reprocess APIs for intentional retry of an existing request.
+	 * Duplicate guard: if {@code rid} already exists in {@code credential_transaction} and is
+	 * still queued ({@code NEW} or {@code RETRY}), the call fails with
+	 * {@link CredentialRequestErrorCodes#REQUEST_ID_ALREADY_EXISTS} so the pending issuance is not
+	 * overwritten or issued twice.
+	 * </p>
+	 * <p>
+	 * If the existing row has finished ({@code ISSUED}, {@code FAILED}, {@code CANCELLED} or a
+	 * partner status such as {@code PRINTED}), the row is reset to {@code NEW} with the new payload
+	 * and issued again under the same id. Registration processor relies on this when a packet is
+	 * reprocessed: its print stage sends the same {@code <RID>-PDF} request id again, and the
+	 * request id must stay unchanged because print status callbacks are correlated on it
+	 * (release-1.4.x behaviour).
 	 * </p>
 	 *
 	 * @param credentialIssueRequestDto partner issuance payload
@@ -219,22 +227,40 @@ public class CredentialRequestServiceImpl implements CredentialRequestService {
 		ResponseWrapper<CredentialIssueResponse> credentialIssueResponseWrapper = new ResponseWrapper<CredentialIssueResponse>();
 		CredentialIssueResponse credentialIssueResponse = null;
 		try{
-			// Reject merge/overwrite of an existing queue row (JPA save would otherwise upsert).
-			if (credentialDao.findById(rid).isPresent()) {
+			Optional<CredentialEntity> existing = credentialDao.findById(rid);
+			if (existing.isPresent() && isQueued(existing.get().getStatusCode())) {
+				// Still waiting to be issued: overwriting it could issue the credential twice.
 				ServiceError error = new ServiceError();
 				error.setErrorCode(CredentialRequestErrorCodes.REQUEST_ID_ALREADY_EXISTS.getErrorCode());
 				error.setMessage(CredentialRequestErrorCodes.REQUEST_ID_ALREADY_EXISTS.getErrorMessage());
 				errorList.add(error);
 				LOGGER.error(IdRepoSecurityManager.getUser(), CREDENTIAL_SERVICE, CREATE_CREDENTIAL,
-						"request id already exists: " + rid);
+						"request id already exists and is still queued: " + rid);
 			} else {
-				CredentialEntity credential=new CredentialEntity();
-				credential.setRequestId(rid);
+				CredentialEntity credential;
+				if (existing.isPresent()) {
+					// Finished request sent again (e.g. reprocessed packet): re-queue under the same id.
+					credential = existing.get();
+					LOGGER.info(IdRepoSecurityManager.getUser(), CREDENTIAL_SERVICE, CREATE_CREDENTIAL,
+							"re-queuing finished request id " + rid + " (previous status "
+									+ credential.getStatusCode() + ")");
+					credential.setCredentialId(null);
+					credential.setDataShareUrl(null);
+					credential.setSignature(null);
+					credential.setIssuanceDate(null);
+					credential.setRetryCount(0);
+					credential.setUpdatedBy(IdRepoSecurityManager.getUser());
+					credential.setUpdateDateTime(DateUtils2.getUTCCurrentDateTime());
+					credential.setStatusComment("Request re-created");
+				} else {
+					credential = new CredentialEntity();
+					credential.setRequestId(rid);
+					credential.setCreateDateTime(DateUtils2.getUTCCurrentDateTime());
+					credential.setCreatedBy(IdRepoSecurityManager.getUser());
+					credential.setStatusComment("Request created");
+				}
 				credential.setRequest(mapper.writeValueAsString(credentialIssueRequestDto));
 				credential.setStatusCode(CredentialStatusCode.NEW.name());
-				credential.setCreateDateTime(DateUtils2.getUTCCurrentDateTime());
-				credential.setCreatedBy(IdRepoSecurityManager.getUser());
-				credential.setStatusComment("Request created");
 				credentialDao.save(credential);
 				credentialIssuanceProcessor.issueByRequestId(rid);
 				credentialIssueResponse = new CredentialIssueResponse();
@@ -273,6 +299,18 @@ public class CredentialRequestServiceImpl implements CredentialRequestService {
 			auditHelper.audit(AuditModules.ID_REPO_CREDENTIAL_REQUEST_GENERATOR, AuditEvents.CREATING_CREDENTIAL_REQUEST, credentialIssueRequestDto.getId(), IdType.ID,"create credential request requested");
 		}
 		return credentialIssueResponseWrapper;
+	}
+
+	/**
+	 * Tells whether a request is still waiting to be issued, so a create with the same id must
+	 * not replace it.
+	 *
+	 * @param statusCode current {@code status_code} of the request
+	 * @return {@code true} for {@code NEW} and {@code RETRY}
+	 */
+	private static boolean isQueued(String statusCode) {
+		return CredentialStatusCode.NEW.name().equals(statusCode)
+				|| CredentialStatusCode.RETRY.name().equals(statusCode);
 	}
 
 	/**
