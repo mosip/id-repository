@@ -32,10 +32,10 @@ import io.mosip.idrepository.core.repository.HandleRepo;
 import io.mosip.idrepository.core.repository.UinEncryptSaltRepo;
 import io.mosip.idrepository.core.repository.UinHashSaltRepo;
 
-import io.mosip.idrepository.core.util.EnvUtil;
 import io.mosip.idrepository.identity.entity.UinBiometric;
 import io.mosip.idrepository.identity.helper.IdRepoServiceHelper;
 import io.mosip.idrepository.identity.repository.UinDraftRepo;
+import io.mosip.idrepository.test.support.TestEnvSupport;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -43,21 +43,13 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.Mockito;
 import org.mockito.ArgumentCaptor;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.context.properties.ConfigurationProperties;
-import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
-import org.springframework.context.annotation.Import;
-import org.springframework.core.env.Environment;
+import org.mockito.junit.MockitoJUnitRunner;
 import org.springframework.dao.DataAccessException;
-import org.springframework.http.HttpHeaders;
-import org.springframework.test.context.ActiveProfiles;
-import org.springframework.test.context.ContextConfiguration;
-import org.springframework.test.context.TestContext;
-import org.springframework.test.context.junit4.SpringRunner;
+import org.springframework.mock.env.MockEnvironment;
 import org.springframework.test.util.ReflectionTestUtils;
-import org.springframework.web.context.WebApplicationContext;
 
 import com.fasterxml.jackson.core.JsonParseException;
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonMappingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -74,6 +66,7 @@ import io.mosip.idrepository.core.exception.IdRepoAppUncheckedException;
 import io.mosip.idrepository.core.exception.IdRepoDataValidationException;
 import io.mosip.idrepository.core.exception.RestServiceException;
 import io.mosip.idrepository.core.helper.AuditHelper;
+import io.mosip.idrepository.core.helper.IdRepoWebSubHelper;
 import io.mosip.idrepository.core.helper.RestHelper;
 import io.mosip.idrepository.core.security.IdRepoSecurityManager;
 import io.mosip.idrepository.core.spi.BiometricExtractionService;
@@ -83,12 +76,12 @@ import io.mosip.idrepository.identity.repository.UinHistoryRepo;
 import io.mosip.idrepository.identity.repository.UinRepo;
 import io.mosip.idrepository.identity.service.impl.IdRepoProxyServiceImpl;
 import io.mosip.idrepository.identity.service.impl.IdRepoServiceImpl;
+import io.mosip.idrepository.manager.CredentialStatusManager;
 import io.mosip.kernel.biometrics.commons.CbeffValidator;
 import io.mosip.kernel.biometrics.entities.BIR;
 import io.mosip.kernel.cbeffutil.impl.CbeffImpl;
 import io.mosip.kernel.core.util.CryptoUtil;
 import io.mosip.kernel.core.websub.model.EventModel;
-import io.mosip.kernel.core.websub.spi.PublisherClient;
 import org.apache.commons.io.IOUtils;
 
 /**
@@ -96,12 +89,7 @@ import org.apache.commons.io.IOUtils;
  *
  * @author Vishwanath V
  */
-@ContextConfiguration(classes = { TestContext.class, WebApplicationContext.class })
-@RunWith(SpringRunner.class)
-@WebMvcTest
-@Import(EnvUtil.class)
-@ActiveProfiles("test")
-@ConfigurationProperties("mosip.idrepo.identity")
+@RunWith(MockitoJUnitRunner.Silent.class)
 public class IdRepoProxyServiceTest {
 
 	private static final String ACTIVATED = "ACTIVATED";
@@ -110,11 +98,9 @@ public class IdRepoProxyServiceTest {
 
 	private static final String IDENTITY_UPDATED = "IDENTITY_UPDATED";
 
-	@Autowired
 	private ObjectMapper mapper;
 
-	@Autowired
-	private Environment env;
+	private MockEnvironment env;
 
 	@InjectMocks
 	IdRepoProxyServiceImpl proxyService;
@@ -159,13 +145,16 @@ public class IdRepoProxyServiceTest {
 	private UinEncryptSaltRepo uinEncryptSaltRepo;
 
 	@Mock
-	private PublisherClient<String, EventModel, HttpHeaders> publisherCient;
+	private IdRepoWebSubHelper websubHelper;
 
 	@Mock
 	private TokenIDGenerator tokenIDGenerator;
 
 	@Mock
 	private BiometricExtractionService biometricExtractionService;
+
+	@Mock
+	private CredentialStatusManager credentialStatusManager;
 
 	IdRequestDTO request = new IdRequestDTO();
 
@@ -190,12 +179,24 @@ public class IdRepoProxyServiceTest {
 	@Before
 	public void setup() throws FileNotFoundException, IOException, IdRepoDataValidationException, 
 			RestServiceException {
+		mapper = new ObjectMapper().disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES).findAndRegisterModules();
+		env = TestEnvSupport.loadTestEnvironment();
+		TestEnvSupport.initEnvUtil(env);
+		id = new HashMap<>();
+		id.put("create", "mosip.id.create");
+		id.put("read", "mosip.id.read");
+		id.put("update", "mosip.id.update");
 		ReflectionTestUtils.setField(proxyService, "mapper", mapper);
 		ReflectionTestUtils.setField(proxyService, "env", env);
 		ReflectionTestUtils.setField(proxyService, "id", id);
+		ReflectionTestUtils.setField(proxyService, "credentialStatusManager", credentialStatusManager);
+		ReflectionTestUtils.setField(proxyService, "websubHelper", websubHelper);
+		ReflectionTestUtils.setField(proxyService, "idaEventTypeNamespace", "mosip");
+		ReflectionTestUtils.setField(proxyService, "idaEventTypeName", "ida");
 		ReflectionTestUtils.setField(proxyService, "allowedBioAttributes",
 				Collections.singletonList("individualBiometrics"));
 		ReflectionTestUtils.setField(proxyService, "extractionTimeoutSeconds", 30L);
+		when(securityManager.getSaltKeyForId(anyString())).thenReturn(1);
 
 		RestRequestDTO partnerServiceRequestObject = new RestRequestDTO();
 		partnerServiceRequestObject.setResponseType(Map.class);
@@ -228,6 +229,7 @@ public class IdRepoProxyServiceTest {
 	public void testAddIdentityForSendingGenericIdentityEvents() throws IdRepoAppException, 
 			JsonParseException, JsonMappingException, IOException {
 		when(uinDraftRepo.existsByRegId(Mockito.any())).thenReturn(false);
+		when(uinHistoryRepo.existsByRegId(Mockito.any())).thenReturn(false);
 		Uin uinObj = new Uin();
 		uinObj.setUin("1234");
 		uinObj.setUinRefId("1234");
@@ -250,8 +252,7 @@ public class IdRepoProxyServiceTest {
 
 		assertEquals(ACTIVATED, addIdentity.getResponse().getStatus());
 		ArgumentCaptor<EventModel> argumentCaptor = ArgumentCaptor.forClass(EventModel.class);
-		verify(publisherCient, times(1)).publishUpdate(anyString(), argumentCaptor.capture(), 
-			anyString(), any(), any());
+		verify(websubHelper, times(1)).publishEvent(argumentCaptor.capture());
 		EventModel eventModel = argumentCaptor.getValue();
 		assertEquals(IDENTITY_CREATED, eventModel.getTopic());
 		assertEquals("hashwithsalt", eventModel.getEvent().getData().get("id_hash"));
@@ -288,8 +289,7 @@ public class IdRepoProxyServiceTest {
 		proxyService.updateIdentity(request, "1234").getResponse().equals(obj2);
 
 		ArgumentCaptor<EventModel> argumentCaptor = ArgumentCaptor.forClass(EventModel.class);
-		verify(publisherCient, times(1)).publishUpdate(anyString(), argumentCaptor.capture(), anyString(), 
-			any(), any());
+		verify(websubHelper, times(1)).publishEvent(argumentCaptor.capture());
 		EventModel eventModel = argumentCaptor.getValue();
 		assertEquals(IDENTITY_UPDATED, eventModel.getTopic());
 		assertEquals("hashwithsalt", eventModel.getEvent().getData().get("id_hash"));
@@ -302,6 +302,7 @@ public class IdRepoProxyServiceTest {
 		Uin uinObj = new Uin();
 		uinObj.setUin("1234");
 		uinObj.setUinRefId("1234");
+		uinObj.setUinHash("123_hashedUin");
 		uinObj.setStatusCode(ACTIVATED);
 		List<UinBiometric> uinBiometricList = new ArrayList<>();
 		uinObj.setBiometrics(uinBiometricList);
