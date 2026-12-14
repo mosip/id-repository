@@ -44,6 +44,15 @@ import io.restassured.response.Response;
  * {@code $ID:<testCaseName>_<field>$}. Supports {@code _StatusCode} validation; it does not
  * support the {@code UinNotAllocated} mode.
  */
+
+/**
+ * Variant of {@link GetWithParam} that also caches values from the response for later YAML cases.
+ * <p>
+ * The suite parameter {@code idKeyName} lists the response fields to capture (comma-separated).
+ * Each value is cached under {@code <testCaseName>_<field>} and can be read later as
+ * {@code $ID:<testCaseName>_<field>$}. Supports {@code _StatusCode} validation; it does not
+ * support the {@code UinNotAllocated} mode.
+ */
 public class GetWithParamForAutoGenId extends IdRepoUtil implements ITest {
 	private static final Logger logger = Logger.getLogger(GetWithParamForAutoGenId.class);
 	/** Name of the case currently running; becomes the TestNG method name in reports. */
