@@ -2,6 +2,7 @@ package io.mosip.idrepository.core.test.helper;
 
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
@@ -11,6 +12,7 @@ import java.lang.reflect.UndeclaredThrowableException;
 import java.net.URI;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
@@ -964,6 +966,27 @@ public class RestHelperTest {
 		String json = mapper.writeValueAsString(root);
 		String summarized = ReflectionTestUtils.invokeMethod(restHelper, "summarizeRequestBody", json);
 		assertTrue(summarized.contains("<redacted len="));
+	}
+
+	@Test
+	public void testSummarizeRequestBodyMasksEmailPhoneNameWithGenericUtil() throws Exception {
+		Map<String, Object> identity = new HashMap<>();
+		identity.put("email", "user@example.com");
+		identity.put("phone", "9876543210");
+		identity.put("fullName", List.of(Map.of("language", "eng", "value", "Ada Lovelace")));
+		identity.put("UIN", "1234567890");
+		Map<String, Object> root = new HashMap<>();
+		root.put("identity", identity);
+		String json = mapper.writeValueAsString(root);
+		String summarized = ReflectionTestUtils.invokeMethod(restHelper, "summarizeRequestBody", json);
+		var identityNode = mapper.readTree(summarized).path("identity");
+		assertEquals("u***@example.com", identityNode.path("email").asText());
+		assertEquals("******3210", identityNode.path("phone").asText());
+		assertEquals("******7890", identityNode.path("UIN").asText());
+		assertEquals("***lace", identityNode.path("fullName").get(0).path("value").asText());
+		assertEquals("eng", identityNode.path("fullName").get(0).path("language").asText());
+		assertFalse(summarized.contains("user@example.com"));
+		assertFalse(summarized.contains("Ada Lovelace"));
 	}
 
 	@Test

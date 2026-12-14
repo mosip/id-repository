@@ -67,6 +67,7 @@ import io.mosip.idrepository.core.security.IdRepoSecurityManager;
 import io.mosip.idrepository.core.spi.BiometricExtractionService;
 import io.mosip.idrepository.core.spi.IdRepoService;
 import io.mosip.idrepository.core.util.EnvUtil;
+import io.mosip.idrepository.core.util.GenericUtil;
 import io.mosip.idrepository.identity.entity.Uin;
 import io.mosip.idrepository.identity.entity.UinBiometric;
 import io.mosip.idrepository.identity.entity.UinDocument;
@@ -279,7 +280,8 @@ public class IdRepoProxyServiceImpl implements IdRepoService<IdRequestDTO, IdRes
 		long startNanos = System.nanoTime();
 		try {
 			mosipLogger.debug(IdRepoSecurityManager.getUser(), ID_REPO_SERVICE_IMPL, RETRIEVE_IDENTITY,
-					"RETRIEVE_IDENTITY START idType=" + idType + ", type=" + type + ", id=" + id
+					"RETRIEVE_IDENTITY START idType=" + idType + ", type=" + type + ", id="
+							+ GenericUtil.maskIdentifier(id)
 							+ ", extractionFormatKeys="
 							+ (extractionFormats == null || extractionFormats.isEmpty() ? "[]"
 									: extractionFormats.keySet()));

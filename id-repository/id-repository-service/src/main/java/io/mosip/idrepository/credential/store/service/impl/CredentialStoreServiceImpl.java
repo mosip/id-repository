@@ -68,6 +68,7 @@ import io.mosip.idrepository.core.helper.AuditHelper;
 import io.mosip.idrepository.core.logger.IdRepoLogger;
 import io.mosip.idrepository.core.security.IdRepoSecurityManager;
 import io.mosip.idrepository.core.util.EnvUtil;
+import io.mosip.idrepository.core.util.GenericUtil;
 import io.mosip.kernel.core.exception.ExceptionUtils;
 import io.mosip.kernel.core.logger.spi.Logger;
 import io.mosip.kernel.core.util.CryptoUtil;
@@ -215,7 +216,7 @@ public class CredentialStoreServiceImpl implements CredentialStoreService {
 					credentialServiceRequestDto.getRequestId(),
 					"CREDENTIAL_ISSUE START credentialType=" + credentialServiceRequestDto.getCredentialType()
 							+ ", issuer=" + credentialServiceRequestDto.getIssuer()
-							+ ", id=" + credentialServiceRequestDto.getId()
+							+ ", id=" + GenericUtil.maskIdentifier(credentialServiceRequestDto.getId())
 							+ ", sharableAttributesInRequest=" + containsSharableAttributes);
 			PartnerCredentialTypePolicyDto policyDetailResponseDto = getPolicy(credentialServiceRequestDto);
 			LOGGER.info(IdRepoSecurityManager.getUser(), LoggerFileConstant.REQUEST_ID.toString(),
@@ -240,7 +241,8 @@ public class CredentialStoreServiceImpl implements CredentialStoreService {
 			long identityEnd = System.currentTimeMillis();
 			LOGGER.info(IdRepoSecurityManager.getUser(), LoggerFileConstant.REQUEST_ID.toString(),
 					credentialServiceRequestDto.getRequestId(),
-					"CREDENTIAL_ISSUE identity retrieved for id=" + credentialServiceRequestDto.getId()
+					"CREDENTIAL_ISSUE identity retrieved for id="
+							+ GenericUtil.maskIdentifier(credentialServiceRequestDto.getId())
 							+ " durationMs=" + (identityEnd - identityStart));
 
 			credentialProvider = getProvider(credentialServiceRequestDto.getCredentialType());
