@@ -32,6 +32,14 @@ import io.mosip.testrig.apirig.utils.ReportUtil;
 import io.mosip.testrig.apirig.utils.SecurityXSSException;
 import io.restassured.response.Response;
 
+/**
+ * Generic TestNG script for {@code DELETE} endpoints whose inputs are path or query parameters,
+ * for example the discard-draft API used by {@code DeleteDraft.yml}.
+ * <p>
+ * The YAML input is rendered through its HBS template, and the rendered fields fill the
+ * {@code {name}} tokens of the endpoint. Registration-id placeholders are resolved by
+ * {@link IdRepoUtil#inputStringKeyWordHandeler}.
+ */
 public class DeleteWithParam extends IdRepoUtil implements ITest {
 	private static final Logger logger = Logger.getLogger(DeleteWithParam.class);
 	protected String testCaseName = "";

@@ -26,6 +26,23 @@ import io.mosip.testrig.apirig.utils.RestClient;
 import io.mosip.testrig.apirig.utils.SkipTestCaseHandler;
 import io.restassured.response.Response;
 
+/**
+ * ID Repository helpers shared by every test script in
+ * {@code io.mosip.testrig.apirig.idrepo.testscripts}.
+ * <p>
+ * Extends the apitest-commons {@link AdminTestUtil}, so scripts inherit the REST helpers, template
+ * rendering and the {@code $ID:...$} cache, and adds idrepo-specific behaviour:
+ * <ul>
+ * <li>{@link #isTestCaseValidForExecution(TestCaseDTO)}: one gate that decides whether a YAML case
+ * runs in the current environment (run scope, known-issue list, IdSchema capabilities).</li>
+ * <li>Run-scoped registration-id placeholders ({@code $RIDEXT$}, {@code $RIDV2NEW$}, ...) resolved by
+ * {@link #inputStringKeyWordHandeler(String, String)}.</li>
+ * <li>Schema queries (handles, required and optional fields) that keep YAML cases independent of
+ * country-specific field names.</li>
+ * <li>Post-run DB cleanup and request-body fix-ups such as
+ * {@link #ensureDemographicDocumentsInRequest(String)}.</li>
+ * </ul>
+ */
 public class IdRepoUtil extends AdminTestUtil {
 
 	private static final Logger logger = Logger.getLogger(IdRepoUtil.class);
@@ -264,7 +281,15 @@ public class IdRepoUtil extends AdminTestUtil {
 		return jsonString;
 	}
 
-	// Asserts a getDraft(V2) response has no allocated UIN yet - used by "_UinNotAllocated" test cases
+	/**
+	 * Asserts a GetDraftV2 response has no UIN yet (LOST packet with generateUin=false).
+	 * <p>
+	 * Never throws: an unparsable body becomes a {@code FAIL} result.
+	 *
+	 * @param response GetDraftV2 response
+	 * @return a "UIN" validation row: {@code PASS} when {@code response.identity.UIN} is absent,
+	 *         null or blank, otherwise {@code FAIL} with the allocated UIN as actual value
+	 */
 	public OutputValidationDto assertDraftUinNotAllocated(Response response) {
 		// An error response also has no UIN - it must fail, not pass as "not allocated"
 		boolean draftReturned = isSuccessfulDraftResponse(response.asString());

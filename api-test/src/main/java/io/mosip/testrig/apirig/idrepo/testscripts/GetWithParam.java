@@ -33,6 +33,21 @@ import io.mosip.testrig.apirig.utils.ReportUtil;
 import io.mosip.testrig.apirig.utils.SecurityXSSException;
 import io.restassured.response.Response;
 
+/**
+ * Generic TestNG script for {@code GET} endpoints whose inputs are path or query parameters, for
+ * example retrieve identity by UIN or RID, VID lookups, auth-type status, update count, GetDraftV2
+ * and the (GET-based) publish-draft APIs.
+ * <p>
+ * Besides normal output-template validation it supports two special validation modes, selected by
+ * the test case name:
+ * <ul>
+ * <li>{@code _StatusCode}: only the HTTP status is compared with the YAML {@code output}.</li>
+ * <li>{@code UinNotAllocated}: the response must not contain {@code response.identity.UIN}
+ * (LOST-packet drafts created with {@code generateUin=false}); see
+ * {@link IdRepoUtil#assertDraftUinNotAllocated}.</li>
+ * </ul>
+ * {@code $PRIMARYLANG$} in input, output or templates becomes the first configured language.
+ */
 public class GetWithParam extends IdRepoUtil implements ITest {
 	private static final Logger logger = Logger.getLogger(GetWithParam.class);
 	protected String testCaseName = "";
