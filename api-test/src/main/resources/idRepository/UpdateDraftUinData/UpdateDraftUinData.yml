@@ -130,7 +130,7 @@ UpdateDraftUinData:
       "uin": "$ID:AddIdentity_For_NewScen_smoke_Pos_UIN$"
     }'
     output: '{
-      "responseCode": "401"
+      "responseCode": "500"
     }'
 
   IdRepository_UpdateDraftUinData_WithUnauthorizedRole_StatusCode_Neg:

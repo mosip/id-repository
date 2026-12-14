@@ -1,6 +1,31 @@
 {
   "mappings": [
     {
+      "name": "Local hotlist client token for forbidden-role API tests",
+      "priority": 2,
+      "request": {
+        "method": "POST",
+        "urlPathPattern": "/auth/realms/.*/protocol/openid-connect/token",
+        "bodyPatterns": [
+          {
+            "matches": "(?s)(?:.*&)?client_id=mosip-hotlist-client(?:&.*)?"
+          }
+        ]
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "jsonBody": {
+          "access_token": "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImxvY2FsLWlhbS1ob3RsaXN0LXNpZyJ9.eyJleHAiOjIxMDI1MTYzNTIsImlhdCI6MTc4NzE1NjM1MiwianRpIjoiZDE0YWVjNjEtNjIwNy01YThmLWE4NWItZjMzZTlhNTg0YzQ4IiwiaXNzIjoiaHR0cDovL2xvY2FsaG9zdDo4MDgyL2F1dGgvcmVhbG1zL21vc2lwIiwiYXVkIjpbImFjY291bnQiXSwic3ViIjoiMTJhMjQzMmQtMjhiMi01MjFjLTgzOWEtNDI5ZTg4MDAxZGE2IiwidHlwIjoiQmVhcmVyIiwiYXpwIjoibW9zaXAtaG90bGlzdC1jbGllbnQiLCJyZWFsbV9hY2Nlc3MiOnsicm9sZXMiOlsiSE9UTElTVCJdfSwicmVzb3VyY2VfYWNjZXNzIjp7Im1vc2lwLWhvdGxpc3QtY2xpZW50Ijp7InJvbGVzIjpbIkhPVExJU1QiXX19LCJzY29wZSI6Im9wZW5pZCBwcm9maWxlIGVtYWlsIiwicHJlZmVycmVkX3VzZXJuYW1lIjoic2VydmljZS1hY2NvdW50LW1vc2lwLWhvdGxpc3QtY2xpZW50IiwiY2xpZW50X2lkIjoibW9zaXAtcmVzaWRlbnQtY2xpZW50IiwiY2xpZW50SWQiOiJtb3NpcC1ob3RsaXN0LWNsaWVudCJ9.o26q29mVLortOoeOI1BDWpVTwehZj5UED_r3guvUxcKAjU5TKVgmKBhiIyzToC4n_bo8V0cSLkVUlm2utzvWbA37LQC3c6nofZLWjTU32hvkRhjQRPIqgBieMRoNV6f2qlyJekiH6vh_RcfjZWKaSajRtXTvZKVp3tN0-Bxwhmjs9Xq_vd_8Puo1RujytphSUr6EFVM4foNWy5mXy6V6xDnmsddM_pJ7-PHLUl330vjNRa7GUEFbsD50pKjPXdqmKZKVHH5vygGHzj-m7Crky2GdbVaSHacJ5JsrpRsAxEq9JnJGox29TkZkb3pRAsHYZlJXOrFVwmtdLOehBa8R8Q",
+          "expires_in": 300,
+          "token_type": "Bearer",
+          "scope": "openid profile email"
+        }
+      }
+    },
+    {
       "request": {
         "method": "GET",
         "urlPathPattern": ".*/actuator/health"
@@ -341555,6 +341580,14 @@
         },
         "jsonBody": {
           "keys": [
+            {
+              "kid": "local-iam-hotlist-sig",
+              "kty": "RSA",
+              "alg": "RS256",
+              "use": "sig",
+              "n": "4saOaSFcDW4EAwqfpvic4Pp9LYVjPQX0Bclqlz6co1ogvscxC69SXgyduwGv1WPXQVCyg72_BP46pSdGqTw28UGQfETU-Lvm6CY4MmHTlJTVekt6GiyUEHM1e88ZU8y2OyBnhcwAyh3xgNNRb6elZ8gpfmZVgcbnB9Ygm2S1u46YceEahLyC83MxoHQSPeEvAeaPzp6SxaJqONtd32dW4WpOitdbru5OBzClpkr8hrV0zhMK90JuFMGASmK4F4YsLIv2jNaawgN9il_Sj4AVcdiQpMTnnPfVrTvxe6IpnOSfm_A0m-nPKQ1xO4yHNjthnOBdX5OgNQSUWYKd5Lx5BQ",
+              "e": "AQAB"
+            },
             {
               "kid": "local-iam-resident-sig",
               "kty": "RSA",

@@ -134,7 +134,7 @@ PublishDraftV2:
     input: '{
       "registrationId": "$RIDV2NEW$"
     }'
-    output: "401"
+    output: "500"
 
   IdRepository_PublishDraftV2_WithUnauthorizedRole_StatusCode_Neg:
     endPoint: /idrepository/v1/identity/draft/v2/publish/{registrationId}

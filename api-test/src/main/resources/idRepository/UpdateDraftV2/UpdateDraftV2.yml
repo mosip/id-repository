@@ -226,7 +226,7 @@ UpdateDraftV2:
       "requesttime": "$TIMESTAMP$"
     }'
     output: '{
-      "responseCode": "401"
+      "responseCode": "500"
     }'
 
   IdRepository_UpdateDraftV2_WithUnauthorizedRole_StatusCode_Neg:

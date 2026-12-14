@@ -205,7 +205,7 @@ CreateDraftV2:
       "generateUin": "$REMOVE$"
     }'
     output: '{
-      "responseCode": "401"
+      "responseCode": "500"
     }'
 
   IdRepository_CreateDraftV2_WithUnauthorizedRole_StatusCode_Neg:

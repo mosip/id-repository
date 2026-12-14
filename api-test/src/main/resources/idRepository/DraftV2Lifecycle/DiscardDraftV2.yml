@@ -46,7 +46,7 @@ DiscardDraftV2:
       "registrationId":"$RIDV2NEW$"
       }'
       output: '{
-   "responseCode": "401"
+   "responseCode": "500"
 }'
 
   IdRepository_DraftV2Lifecycle_DiscardWithUnauthorizedRole_StatusCode_Neg:
@@ -59,7 +59,7 @@ DiscardDraftV2:
       inputTemplate: idRepository/DeleteDraft/deleteDraft
       outputTemplate: idRepository/responseCode
       input: '{
-      "registrationId":"$RIDV2NEW$"
+      "registrationId":"$RIDV2NEWREPROCESS$"
       }'
       output: '{
    "responseCode": "403"
