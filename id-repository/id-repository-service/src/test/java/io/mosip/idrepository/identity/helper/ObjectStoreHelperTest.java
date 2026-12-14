@@ -2,8 +2,10 @@ package io.mosip.idrepository.identity.helper;
 
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.fail;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -14,6 +16,7 @@ import java.io.ByteArrayInputStream;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.MockitoJUnitRunner;
@@ -21,6 +24,8 @@ import org.springframework.test.util.ReflectionTestUtils;
 
 import com.amazonaws.services.s3.model.AmazonS3Exception;
 
+import io.mosip.commons.khazana.dto.ObjectStoreReference;
+import io.mosip.commons.khazana.exception.ObjectStoreAdapterException;
 import io.mosip.commons.khazana.spi.ObjectStoreAdapter;
 import io.mosip.idrepository.core.constant.IdRepoErrorConstants;
 import io.mosip.idrepository.core.exception.IdRepoAppException;
@@ -72,5 +77,62 @@ public class ObjectStoreHelperTest {
 		} catch (IdRepoAppException e) {
 			assertEquals(IdRepoErrorConstants.FILE_NOT_FOUND.getErrorCode(), e.getErrorCode());
 		}
+	}
+
+	@Test
+	public void testCopyBiometricLiveToDraft_Success() throws IdRepoAppException {
+		when(objectStore.moveObject(any(), any(), anyBoolean())).thenReturn(Boolean.TRUE);
+		helper.copyBiometricLiveToDraft("liveHash", "ridHash", "fileRefId");
+		ArgumentCaptor<ObjectStoreReference> srcCaptor = ArgumentCaptor.forClass(ObjectStoreReference.class);
+		ArgumentCaptor<ObjectStoreReference> dstCaptor = ArgumentCaptor.forClass(ObjectStoreReference.class);
+		verify(objectStore).moveObject(srcCaptor.capture(), dstCaptor.capture(), eq(false));
+		assertEquals("liveHash/Biometrics/fileRefId", srcCaptor.getValue().getObjectName());
+		assertEquals("_draft/ridHash/Biometrics/fileRefId", dstCaptor.getValue().getObjectName());
+	}
+
+	@Test
+	public void testCopyBiometricLiveToDraft_Exception() {
+		when(objectStore.moveObject(any(), any(), anyBoolean()))
+				.thenThrow(new ObjectStoreAdapterException("ERR", "copy failed"));
+		IdRepoAppException thrown = assertThrows(IdRepoAppException.class, () ->
+				helper.copyBiometricLiveToDraft("liveHash", "ridHash", "fileRefId"));
+		assertEquals(IdRepoErrorConstants.DRAFT_OBJECT_COPY_FAILED.getErrorCode(), thrown.getErrorCode());
+		assertEquals(String.format(IdRepoErrorConstants.DRAFT_OBJECT_COPY_FAILED.getErrorMessage(),
+				"object copy"),
+				thrown.getErrorText());
+	}
+
+	@Test
+	public void testCopyBiometricLiveToDraft_ReturnsFalse_ThrowsDraftObjectCopyFailed() {
+		when(objectStore.moveObject(any(), any(), anyBoolean())).thenReturn(Boolean.FALSE);
+		IdRepoAppException thrown = assertThrows(IdRepoAppException.class, () ->
+				helper.copyBiometricLiveToDraft("liveHash", "ridHash", "fileRefId"));
+		assertEquals(IdRepoErrorConstants.DRAFT_OBJECT_COPY_FAILED.getErrorCode(), thrown.getErrorCode());
+		assertEquals(String.format(IdRepoErrorConstants.DRAFT_OBJECT_COPY_FAILED.getErrorMessage(),
+				"copy not supported by adapter"),
+				thrown.getErrorText());
+	}
+
+	@Test
+	public void testCopyDemographicLiveToDraft_Success() throws IdRepoAppException {
+		when(objectStore.moveObject(any(), any(), anyBoolean())).thenReturn(Boolean.TRUE);
+		helper.copyDemographicLiveToDraft("liveHash", "ridHash", "fileRefId");
+		ArgumentCaptor<ObjectStoreReference> srcCaptor = ArgumentCaptor.forClass(ObjectStoreReference.class);
+		ArgumentCaptor<ObjectStoreReference> dstCaptor = ArgumentCaptor.forClass(ObjectStoreReference.class);
+		verify(objectStore).moveObject(srcCaptor.capture(), dstCaptor.capture(), eq(false));
+		assertEquals("liveHash/Demographics/fileRefId", srcCaptor.getValue().getObjectName());
+		assertEquals("_draft/ridHash/Demographics/fileRefId", dstCaptor.getValue().getObjectName());
+	}
+
+	@Test
+	public void testCopyDemographicLiveToDraft_Exception() {
+		when(objectStore.moveObject(any(), any(), anyBoolean()))
+				.thenThrow(new ObjectStoreAdapterException("ERR", "copy failed"));
+		IdRepoAppException thrown = assertThrows(IdRepoAppException.class, () ->
+				helper.copyDemographicLiveToDraft("liveHash", "ridHash", "fileRefId"));
+		assertEquals(IdRepoErrorConstants.DRAFT_OBJECT_COPY_FAILED.getErrorCode(), thrown.getErrorCode());
+		assertEquals(String.format(IdRepoErrorConstants.DRAFT_OBJECT_COPY_FAILED.getErrorMessage(),
+				"object copy"),
+				thrown.getErrorText());
 	}
 }

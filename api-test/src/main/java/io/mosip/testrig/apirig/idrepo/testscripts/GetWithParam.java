@@ -168,14 +168,35 @@ public class GetWithParam extends IdRepoUtil implements ITest {
 			Map<String, List<OutputValidationDto>> ouputValid = null;
 			if (testCaseName.contains("_StatusCode")) {
 
-				OutputValidationDto customResponse = customStatusCodeResponse(String.valueOf(response.getStatusCode()),
-						testCaseDTO.getOutput());
+				String expectedStatusCode = testCaseDTO.getOutput();
+				if (expectedStatusCode != null && expectedStatusCode.stripLeading().startsWith("{")) {
+					expectedStatusCode = new JSONObject(expectedStatusCode)
+							.optString(GlobalConstants.RESPONSE_CODE, expectedStatusCode);
+				}
+				OutputValidationDto customResponse =
+						customStatusCodeResponse(String.valueOf(response.getStatusCode()), expectedStatusCode);
 
 				ouputValid = new HashMap<>();
 				ouputValid.put(GlobalConstants.EXPECTED_VS_ACTUAL, List.of(customResponse));
 			} else if (testCaseName.contains("UinNotAllocated")) {
 
 				OutputValidationDto customResponse = IdRepoUtil.assertDraftUinNotAllocated(response);
+				ouputValid = new HashMap<>();
+				ouputValid.put(GlobalConstants.EXPECTED_VS_ACTUAL, List.of(customResponse));
+			} else if (testCaseName.contains("DraftFieldAbsent")) {
+
+				// Blank when the key is missing - the assertion then reports FAIL instead of throwing
+				String field = new JSONObject(testCaseDTO.getOutput()).optString("absentField", "");
+				OutputValidationDto customResponse = IdRepoUtil.assertDraftIdentityFieldAbsent(response, field);
+
+				ouputValid = new HashMap<>();
+				ouputValid.put(GlobalConstants.EXPECTED_VS_ACTUAL, List.of(customResponse));
+			} else if (testCaseName.contains("UinEquals")) {
+
+				// Output validation doesn't resolve $ID: tokens, so resolve the expected UIN here
+				String expectedUin = new JSONObject(inputJsonKeyWordHandeler(testCaseDTO.getOutput(), testCaseName))
+						.optString("UIN", "");
+				OutputValidationDto customResponse = IdRepoUtil.assertDraftUinEquals(response, expectedUin);
 
 				ouputValid = new HashMap<>();
 				ouputValid.put(GlobalConstants.EXPECTED_VS_ACTUAL, List.of(customResponse));

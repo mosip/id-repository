@@ -1,4 +1,5 @@
 GetDraftV2:
+
   IdRepository_GetDraftV2_VerifyUinAllocated_NewPacket_Smoke_Pos:
     endPoint: /idrepository/v1/identity/draft/v2/{registrationId}
     description: Get a draft to confirm the default NEW-packet draft (from CreateDraftV2) actually has a UIN allocated.
@@ -193,3 +194,18 @@ GetDraftV2:
       "registrationId": "$RIDV2NEW$"
     }'
     output: "403"
+
+  IdRepository_GetDraftV2_UinEqualsLive_UpdatePacket_Smoke_Pos:
+      endPoint: /idrepository/v1/identity/draft/v2/{registrationId}
+      description: UPDATE draft flow - verify that a newly created UPDATE draft carries the UIN copied from the live identity
+      uniqueIdentifier: TC_IDRepo_GetDraftV2_13
+      role: idrepo
+      restMethod: get
+      inputTemplate: idRepository/GetDraft/getDraft
+      outputTemplate: idRepository/GetDraftV2/getDraftV2UinResult
+      input: '{
+      "registrationId":"$RIDV2UPDATEA$"
+      }'
+      output: '{
+    "UIN": "$ID:AddIdentity_For_NewScen_smoke_Pos_UIN$"
+}'
