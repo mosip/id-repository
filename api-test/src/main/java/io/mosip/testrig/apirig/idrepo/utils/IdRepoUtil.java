@@ -9,6 +9,9 @@ import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+
+import javax.ws.rs.core.MediaType;
+
 import org.apache.log4j.Level;
 import org.apache.log4j.Logger;
 import org.json.JSONArray;
@@ -18,10 +21,14 @@ import org.testng.SkipException;
 import io.mosip.testrig.apirig.dbaccess.DBManager;
 import io.mosip.testrig.apirig.dto.OutputValidationDto;
 import io.mosip.testrig.apirig.dto.TestCaseDTO;
+import io.mosip.testrig.apirig.testrunner.JsonPrecondtion;
 import io.mosip.testrig.apirig.utils.AdminTestUtil;
 import io.mosip.testrig.apirig.utils.ConfigManager;
 import io.mosip.testrig.apirig.utils.GlobalConstants;
+import io.mosip.testrig.apirig.utils.KernelAuthentication;
+import io.mosip.testrig.apirig.utils.RestClient;
 import io.mosip.testrig.apirig.utils.SkipTestCaseHandler;
+import io.restassured.response.Response;
 
 /**
  * ID Repository helpers shared by every test script in
@@ -92,7 +99,6 @@ public class IdRepoUtil extends AdminTestUtil {
 	 * {@code $RIDV2FRESH$}: RID that must never have a draft (negative cases).
 	 * Example: {@code 234611234567890}.
 	 */
-	public static String genRidV2Fresh = "23461" + generateRandomNumberString(10);
 	/**
 	 * {@code $RIDV2LOST$}: v2 LOST-packet draft ({@code generateUin=false}).
 	 * Example: {@code 234621234567890}.
@@ -113,6 +119,14 @@ public class IdRepoUtil extends AdminTestUtil {
 	 * Example: {@code 234641234567890}.
 	 */
 	public static String genRidV2UpdateB = "23464" + generateRandomNumberString(10);
+
+	private static final String genRidV2LostNoUin = "45676" + generateRandomNumberString(10);
+	private static final String genRidV2Old = "45677" + generateRandomNumberString(10);
+	private static final String genRidV2Latest = "45678" + generateRandomNumberString(10);
+	private static final String genRidV2DiscardUpdate = "45681" + generateRandomNumberString(10);
+	private static final String genRidV2NewReprocess = "45682" + generateRandomNumberString(10);
+	private static final String genRidV2LostRestamp = "45683" + generateRandomNumberString(10);
+	private static final String genRidV2LostNoIdentity = "45684" + generateRandomNumberString(10);
 	/**
 	 * Unique identifiers of the cases allowed to run, built by the runner from
 	 * {@code testCasesToExecute} plus their declared dependencies. Empty means "run everything".
@@ -453,42 +467,81 @@ public class IdRepoUtil extends AdminTestUtil {
 		if (jsonString.contains("$RIDV2UPDATEB$"))
 			jsonString = replaceKeywordWithValue(jsonString, "$RIDV2UPDATEB$", genRidV2UpdateB);
 		if (jsonString.contains("$RIDV2FRESH$"))
-			jsonString = replaceKeywordWithValue(jsonString, "$RIDV2FRESH$", genRidV2Fresh);
+			jsonString = replaceKeywordWithValue(jsonString, "$RIDV2FRESH$", "23461" + generateRandomNumberString(10));
 		if (jsonString.contains("$RIDV2LOST$"))
 			jsonString = replaceKeywordWithValue(jsonString, "$RIDV2LOST$", genRidV2Lost);
 		if (jsonString.contains("$RIDV2LOSTSTAMPFIRST$"))
 			jsonString = replaceKeywordWithValue(jsonString, "$RIDV2LOSTSTAMPFIRST$", genRidV2LostStampFirst);
 		if (jsonString.contains("$RIDV2EXT$"))
 			jsonString = replaceKeywordWithValue(jsonString, "$RIDV2EXT$", genRidV2Ext);
+		if (jsonString.contains("$RIDV2LOSTNOUIN$"))
+			jsonString = replaceKeywordWithValue(jsonString, "$RIDV2LOSTNOUIN$", genRidV2LostNoUin);
+		if (jsonString.contains("$RIDV2OLD$"))
+			jsonString = replaceKeywordWithValue(jsonString, "$RIDV2OLD$", genRidV2Old);
+		if (jsonString.contains("$RIDV2LATEST$"))
+			jsonString = replaceKeywordWithValue(jsonString, "$RIDV2LATEST$", genRidV2Latest);
+		if (jsonString.contains("$RIDV2DISCARDUPDATE$"))
+			jsonString = replaceKeywordWithValue(jsonString, "$RIDV2DISCARDUPDATE$", genRidV2DiscardUpdate);
+		if (jsonString.contains("$RIDV2NEWREPROCESS$"))
+			jsonString = replaceKeywordWithValue(jsonString, "$RIDV2NEWREPROCESS$", genRidV2NewReprocess);
+		if (jsonString.contains("$RIDV2LOSTRESTAMP$"))
+			jsonString = replaceKeywordWithValue(jsonString, "$RIDV2LOSTRESTAMP$", genRidV2LostRestamp);
+		if (jsonString.contains("$RIDV2LOSTNOIDENTITY$"))
+			jsonString = replaceKeywordWithValue(jsonString, "$RIDV2LOSTNOIDENTITY$", genRidV2LostNoIdentity);
+		if (jsonString.contains("$UNUSEDUIN$")) {
+			String unusedUin = JsonPrecondtion.getValueFromJson(
+					RestClient.getRequestWithCookie(ApplnURI + "/v1/idgenerator/uin", MediaType.APPLICATION_JSON,
+							MediaType.APPLICATION_JSON, GlobalConstants.AUTHORIZATION,
+							new KernelAuthentication().getTokenByRole("testrig")).asString(),
+					"response.uin");
+			jsonString = replaceKeywordWithValue(jsonString, "$UNUSEDUIN$", unusedUin);
+		}
 		return jsonString;
 	}
 
-	/**
-	 * Asserts a GetDraftV2 response has no UIN yet (LOST packet with generateUin=false).
-	 * <p>
-	 * Never throws: an unparsable body becomes a {@code FAIL} result.
-	 *
-	 * @param response GetDraftV2 response
-	 * @return a "UIN" validation row: {@code PASS} when {@code response.identity.UIN} is absent,
-	 *         null or blank, otherwise {@code FAIL} with the allocated UIN as actual value
-	 */
-	public static OutputValidationDto assertDraftUinNotAllocated(io.restassured.response.Response response) {
-		OutputValidationDto dto = new OutputValidationDto();
-		dto.setFieldName("UIN");
-		dto.setExpValue("");
+	public static OutputValidationDto assertDraftUinNotAllocated(Response response) {
+		JSONObject draft = readDraftResponse(response);
+		JSONObject identity = draft == null ? null : draft.optJSONObject("identity");
+		String uin = identity == null || identity.isNull("UIN") ? "" : identity.optString("UIN", "");
+		return draftValidation("UIN", "No UIN allocated", draft == null ? "No successful response" : uin,
+				draft != null && uin.isBlank());
+	}
+
+	public static OutputValidationDto assertDraftUinEquals(Response response, String expectedUin) {
+		JSONObject draft = readDraftResponse(response);
+		JSONObject identity = draft == null ? null : draft.optJSONObject("identity");
+		String actualUin = identity == null || identity.isNull("UIN") ? "" : identity.optString("UIN", "");
+		return draftValidation("UIN", expectedUin, actualUin, !expectedUin.isBlank() && expectedUin.equals(actualUin));
+	}
+
+	public static OutputValidationDto assertDraftIdentityFieldAbsent(Response response, String field) {
+		JSONObject draft = readDraftResponse(response);
+		JSONObject identity = draft == null ? null : draft.optJSONObject("identity");
+		boolean absent = !field.isBlank() && identity != null && identity.isNull(field);
+		return draftValidation(field, "Field absent", identity == null ? "No identity" : identity.optString(field),
+				absent);
+	}
+
+	private static JSONObject readDraftResponse(Response response) {
 		try {
 			JSONObject body = new JSONObject(response.asString());
-			JSONObject resp = body.optJSONObject("response");
-			JSONObject identity = resp == null ? null : resp.optJSONObject("identity");
-			boolean allocated = identity != null && identity.has("UIN") && !identity.isNull("UIN")
-					&& !identity.optString("UIN").isBlank();
-			dto.setActualValue(allocated ? identity.optString("UIN") : "");
-			dto.setStatus(allocated ? "FAIL" : "PASS");
-		} catch (Exception e) {
-			dto.setActualValue(e.getMessage());
-			dto.setStatus("FAIL");
+			JSONArray errors = body.optJSONArray("errors");
+			return errors == null || errors.length() == 0 ? body.optJSONObject("response") : null;
+		} catch (org.json.JSONException e) {
+			logger.error("Could not parse response identity: " + e.getMessage());
+			return null;
 		}
-		return dto;
+	}
+
+	private static OutputValidationDto draftValidation(String field, String expected, String actual, boolean matches) {
+		String path = "response.identity." + field;
+		OutputValidationDto result = new OutputValidationDto();
+		result.setFieldName(path);
+		result.setFieldHierarchy(path);
+		result.setExpValue(expected);
+		result.setActualValue(actual);
+		result.setStatus(matches ? "PASS" : GlobalConstants.FAIL_STRING);
+		return result;
 	}
 
 	/** Resolves $HANDLEVALUE:&lt;field&gt;$ tokens; delegates to {@link AdminTestUtil}. */

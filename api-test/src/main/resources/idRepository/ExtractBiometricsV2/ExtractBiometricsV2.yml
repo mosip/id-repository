@@ -1,4 +1,5 @@
 ExtractBiometricsV2:
+
   IdRepository_ExtractBiometricsV2_NoFormats_Smoke_Pos:
     endPoint: /idrepository/v1/identity/draft/v2/extractbiometrics/{registrationId}
     description: Extract biometrics with no extraction-format query params at all - succeeds unconditionally regardless of draft state.
@@ -139,3 +140,18 @@ ExtractBiometricsV2:
     output: '{
       "responseCode": "403"
     }'
+
+  IdRepository_ExtractBiometricsV2_ForFaceIrisFinger_LiveCopiedDraft_Smoke_Pos:
+      endPoint: /idrepository/v1/identity/draft/v2/extractbiometrics/{registrationId}?faceExtractionFormat=mock-1.1&fingerExtractionFormat=mock-1.1&irisExtractionFormat=mock-1.1
+      description: Verify that all biometric types can be extracted from a re-created draft whose biometrics were copied from the live identity
+      uniqueIdentifier: TC_IDRepo_ExtractBiometricsV2_10
+      role: idrepo
+      restMethod: put
+      inputTemplate: idRepository/ExtractBiometrics/extractBiometrics
+      outputTemplate: idRepository/ExtractBiometrics/extractBiometricsResult
+      input: '{
+      "registrationId":"$RIDV2LATEST$"
+      }'
+      output: '{
+      "status": "DRAFTED"
+}'

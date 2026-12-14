@@ -1868,7 +1868,7 @@ public class IdRepoDraftServiceImpl extends IdRepoServiceImpl
 	 * Saves the draft's biometric and document rows as live {@code uin_biometric} and
 	 * {@code uin_document} rows of the published identity, plus matching
 	 * {@code uin_biometric_h} / {@code uin_document_h} history rows. Live rows that
-	 * already exist (a retried publish) are logged and skipped; history is still written.
+	 * already exist during a retry are logged and skipped along with their history writes.
 	 *
 	 * @param draft     draft whose file rows are published
 	 * @param uinObject live identity the rows are attached to
@@ -1888,6 +1888,7 @@ public class IdRepoDraftServiceImpl extends IdRepoServiceImpl
 				// Retry after a committed write may hit uk_uinb. Treat as already published.
 				idrepoDraftLogger.info(IdRepoSecurityManager.getUser(), ID_REPO_DRAFT_SERVICE_IMPL,
 						PUBLISH_DRAFT, "Live bio rows already exist (retry) | error=" + e.getMessage());
+				uinBiometricList = Collections.emptyList();
 			}
 			// History was missing on draft publish (#1712 / PR #1714); live add/update already wrote it.
 			uinBiometricList.forEach(bio -> uinBioHRepo.save(new UinBiometricHistory(
@@ -1913,6 +1914,7 @@ public class IdRepoDraftServiceImpl extends IdRepoServiceImpl
 				// Retry after a committed write may hit uk_uind. Treat as already published.
 				idrepoDraftLogger.info(IdRepoSecurityManager.getUser(), ID_REPO_DRAFT_SERVICE_IMPL,
 						PUBLISH_DRAFT, "Live doc rows already exist (retry) | error=" + e.getMessage());
+				uinDocumentList = Collections.emptyList();
 			}
 			uinDocumentList.forEach(doc -> uinDocHRepo.save(new UinDocumentHistory(
 					doc.getUinRefId(), DateUtils2.getUTCCurrentDateTime(),

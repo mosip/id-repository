@@ -8,6 +8,8 @@ import static io.mosip.idrepository.core.constant.IdRepoErrorConstants.UNKNOWN_E
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentMap;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.scheduling.annotation.Async;
@@ -60,6 +62,9 @@ public class BiometricExtractionServiceImpl implements BiometricExtractionServic
 	/** Parses stored extracted CBEFF and writes newly extracted templates as CBEFF. */
 	@Autowired
 	private CbeffUtil cbeffUtil;
+
+	private final ConcurrentMap<String, CompletableFuture<List<BIR>>> inFlightDraft =
+			new ConcurrentHashMap<>();
 
 	/**
 	 * {@inheritDoc}
@@ -166,15 +171,22 @@ public class BiometricExtractionServiceImpl implements BiometricExtractionServic
 	public CompletableFuture<List<BIR>> extractTemplateDraft(String ridHash, String fileName,
 			String extractionType, String extractionFormat, List<BIR> birsForModality) throws IdRepoAppException {
 		long startNanos = System.nanoTime();
+		String extractionFileName = fileName.split("\\.")[0] + DOT + getModalityForFormat(extractionType) + DOT + extractionFormat;
+		String key = ridHash + "|" + extractionFileName;
+		CompletableFuture<List<BIR>> result = new CompletableFuture<>();
+		CompletableFuture<List<BIR>> existing = inFlightDraft.putIfAbsent(key, result);
+		if (existing != null) {
+			return existing.copy();
+		}
 		try {
-			String extractionFileName = fileName.split("\\.")[0] + DOT + getModalityForFormat(extractionType) + DOT + extractionFormat;
 			// exists() first so S3Adapter never ERROR-logs expected NoSuchKey on draft template probe (I10).
 			if (objectStoreHelper.draftBiometricObjectExists(ridHash, extractionFileName)) {
 				try {
 					byte[] xmlBytes = objectStoreHelper.getDraftBiometricObject(ridHash, extractionFileName);
 					mosipLogger.info(IdRepoSecurityManager.getUser(), this.getClass().getSimpleName(), EXTRACT_TEMPLATE,
 							"RETURNING EXISTING DRAFT EXTRACTED BIOMETRICS FOR FORMAT: " + extractionType + " : " + extractionFormat);
-					return CompletableFuture.completedFuture(cbeffUtil.getBIRDataFromXML(xmlBytes));
+					result.complete(cbeffUtil.getBIRDataFromXML(xmlBytes));
+					return result;
 				} catch (IdRepoAppException e) {
 					if (!IdRepoErrorConstants.FILE_NOT_FOUND.getErrorCode().equals(e.getErrorCode())) {
 						mosipLogger.error(IdRepoSecurityManager.getUser(), this.getClass().getSimpleName(), EXTRACT_TEMPLATE,
@@ -196,14 +208,23 @@ public class BiometricExtractionServiceImpl implements BiometricExtractionServic
 			if (!extractedBiometrics.isEmpty()) {
 				objectStoreHelper.putDraftBiometricObject(ridHash, extractionFileName, cbeffUtil.createXML(extractedBiometrics));
 			}
-			return CompletableFuture.completedFuture(extractedBiometrics);
+			result.complete(extractedBiometrics);
+			return result;
 		} catch (BiometricExtractionException e) {
 			mosipLogger.error(IdRepoSecurityManager.getUser(), this.getClass().getSimpleName(), EXTRACT_TEMPLATE, e.getMessage());
-			throw new IdRepoAppException(BIO_EXTRACTION_ERROR, e);
+			IdRepoAppException failure = new IdRepoAppException(BIO_EXTRACTION_ERROR, e);
+			result.completeExceptionally(failure);
+			throw failure;
 		} catch (Exception e) {
 			mosipLogger.error(IdRepoSecurityManager.getUser(), this.getClass().getSimpleName(), EXTRACT_TEMPLATE, e.getMessage());
-			throw new IdRepoAppException(UNKNOWN_ERROR, e);
+			IdRepoAppException failure = new IdRepoAppException(UNKNOWN_ERROR, e);
+			result.completeExceptionally(failure);
+			throw failure;
+		} catch (Error e) {
+			result.completeExceptionally(e);
+			throw e;
 		} finally {
+			inFlightDraft.remove(key, result);
 			IdentityServicePerformanceLog.log(mosipLogger, this.getClass().getSimpleName(), EXTRACT_TEMPLATE, startNanos);
 		}
 	}
