@@ -48,6 +48,7 @@
     "TC_IDRepo_DraftV2Lifecycle_02": ["TC_IDRepo_DraftV2Lifecycle_01"],
     "TC_IDRepo_DraftV2Lifecycle_03": ["TC_IDRepo_DraftV2Lifecycle_02"],
     "TC_IDRepo_DraftV2Lifecycle_04": ["TC_IDRepo_DraftV2Lifecycle_02"],
+    "TC_IDRepo_DraftV2Lifecycle_07": ["TC_IDRepo_CreateDraftV2_18"],
     "TC_IDRepo_DraftV2Lifecycle_08": ["TC_IDRepo_PublishDraftV2_11"],
     "TC_IDRepo_DraftV2Lifecycle_09": ["TC_IDRepo_DraftV2Lifecycle_08"],
     "TC_IDRepo_DraftV2Lifecycle_10": ["TC_IDRepo_DraftV2Lifecycle_09"],
