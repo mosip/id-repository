@@ -96,15 +96,9 @@ public class RestUtilTest {
 	}
 
 	@Test
-	public void getErrorAbbreviatesLongInvalidJsonBody() {
+	public void getErrorReturnsEmptyForLongInvalidJsonBody() {
 		String longBody = "x".repeat(600);
 		assertFalse(RestUtil.getError(longBody, mapper).isPresent());
-	}
-
-	@Test
-	public void abbreviateReturnsNullLiteralForNullInput() {
-		String value = (String) ReflectionTestUtils.invokeMethod(RestUtil.class, "abbreviate", null, 500);
-		assertEquals("null", value);
 	}
 
 	@Test

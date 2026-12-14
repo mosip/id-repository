@@ -8,8 +8,12 @@ import static io.mosip.idrepository.core.constant.IdRepoErrorConstants.UNKNOWN_E
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.time.Duration;
+import java.util.Iterator;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeoutException;
 import java.util.regex.Pattern;
@@ -33,6 +37,7 @@ import org.springframework.web.util.UriComponentsBuilder;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
 import io.mosip.idrepository.core.dto.RestRequestDTO;
@@ -41,6 +46,7 @@ import io.mosip.idrepository.core.exception.IdRepoRetryException;
 import io.mosip.idrepository.core.exception.RestServiceException;
 import io.mosip.idrepository.core.logger.IdRepoLogger;
 import io.mosip.idrepository.core.security.IdRepoSecurityManager;
+import io.mosip.idrepository.core.util.GenericUtil;
 import io.mosip.kernel.core.exception.ExceptionUtils;
 import io.mosip.kernel.core.exception.ServiceError;
 import io.mosip.kernel.core.logger.spi.Logger;
@@ -151,6 +157,17 @@ public class RestHelper {
 	/** SLF4J level check so {@link #summarizeRequestBody} is not built when debug is off. */
 	private static final org.slf4j.Logger BODY_LOG = LoggerFactory.getLogger(RestHelper.class);
 
+	/**
+	 * Demographic / contact field names (case-insensitive) redacted in DEBUG request-body logs.
+	 * Covers common idschema attributes and individual identifiers.
+	 */
+	private static final Set<String> PII_FIELD_NAMES = Set.of(
+			"email", "mail", "phone", "phonenumber", "mobile", "mobilenumber",
+			"fullname", "firstname", "middlename", "lastname", "name",
+			"addressline1", "addressline2", "addressline3",
+			"dateofbirth", "dob",
+			"individualid", "uin", "vid");
+
 	/** Reactive HTTP client; resolved from context in {@link #init()} if not constructor-injected. */
 	private WebClient webClient;
 
@@ -222,8 +239,8 @@ public class RestHelper {
 			return (T) response;
 		} catch (WebClientResponseException e) {
 			mosipLogger.error(IdRepoSecurityManager.getUser(), CLASS_REST_HELPER, METHOD_REQUEST_SYNC,
-					THROWING_REST_SERVICE_EXCEPTION + "- Http Status error - \n " + e.getMessage()
-							+ " \n Response Body : \n" + e.getResponseBodyAsString());
+					THROWING_REST_SERVICE_EXCEPTION + "- Http Status error - status="
+							+ e.getStatusCode().value());
 			throw handleStatusError(e, request.getResponseType());
 		} catch (RestServiceException e) {
 			throw e;
@@ -428,9 +445,12 @@ public class RestHelper {
 	}
 
 	/**
-	 * Returns request JSON suitable for INFO logs with ciphertext fields shortened.
+	 * Returns request JSON suitable for DEBUG logs with sensitive fields shortened.
 	 * <p>
-	 * Redacts nested {@code request.data} and {@code request.salt} to length-only placeholders.
+	 * Redacts nested {@code request.data}/{@code request.salt} and walks the tree to
+	 * replace demographic/contact/id fields (email, phone, name, UIN/VID, etc.) via
+	 * {@link GenericUtil#maskIdentifier(String)}. Multilingual {@code value} entries
+	 * under those fields are masked as well.
 	 * </p>
 	 *
 	 * @param json full request JSON
@@ -438,16 +458,89 @@ public class RestHelper {
 	 */
 	private String summarizeRequestBody(String json) {
 		try {
-			ObjectNode node = mapper.readValue(json, ObjectNode.class);
-			if (node.has("request") && node.get("request").isObject()) {
-				ObjectNode inner = (ObjectNode) node.get("request");
+			JsonNode root = mapper.readTree(json);
+			redactPiiFields(root);
+			if (root.isObject() && root.has("request") && root.get("request").isObject()) {
+				ObjectNode inner = (ObjectNode) root.get("request");
 				redactBinaryField(inner, "data");
 				redactBinaryField(inner, "salt");
 			}
-			return mapper.writeValueAsString(node);
+			return mapper.writeValueAsString(root);
 		} catch (IOException e) {
 			return json;
 		}
+	}
+
+	/**
+	 * Recursively masks known PII field names in a JSON tree.
+	 *
+	 * @param node JSON node to walk (mutated in place)
+	 */
+	private void redactPiiFields(JsonNode node) {
+		if (node == null) {
+			return;
+		}
+		if (node.isObject()) {
+			ObjectNode obj = (ObjectNode) node;
+			Iterator<Map.Entry<String, JsonNode>> fields = obj.fields();
+			while (fields.hasNext()) {
+				Map.Entry<String, JsonNode> entry = fields.next();
+				String name = entry.getKey();
+				JsonNode child = entry.getValue();
+				if (isPiiFieldName(name)) {
+					redactPiiValue(obj, name, child);
+				} else {
+					redactPiiFields(child);
+				}
+			}
+		} else if (node.isArray()) {
+			for (JsonNode child : node) {
+				redactPiiFields(child);
+			}
+		}
+	}
+
+	/**
+	 * @param fieldName JSON property name
+	 * @return {@code true} when the name is a known PII attribute
+	 */
+	private static boolean isPiiFieldName(String fieldName) {
+		return fieldName != null && PII_FIELD_NAMES.contains(fieldName.toLowerCase(Locale.ROOT));
+	}
+
+	/**
+	 * Masks a PII property with {@link GenericUtil#maskIdentifier(String)}.
+	 *
+	 * @param parent parent object holding {@code field}
+	 * @param field  PII field name
+	 * @param value  current field value
+	 */
+	private void redactPiiValue(ObjectNode parent, String field, JsonNode value) {
+		if (value == null || value.isNull()) {
+			return;
+		}
+		if (value.isTextual()) {
+			parent.put(field, GenericUtil.maskIdentifier(value.asText()));
+			return;
+		}
+		if (value.isArray()) {
+			ArrayNode array = (ArrayNode) value;
+			for (int i = 0; i < array.size(); i++) {
+				JsonNode element = array.get(i);
+				if (element != null && element.isTextual()) {
+					array.set(i, mapper.getNodeFactory()
+							.textNode(GenericUtil.maskIdentifier(element.asText())));
+				} else if (element != null && element.isObject() && element.has("value")
+						&& element.get("value").isTextual()) {
+					((ObjectNode) element).put("value",
+							GenericUtil.maskIdentifier(element.get("value").asText()));
+				} else {
+					redactPiiFields(element);
+				}
+			}
+			return;
+		}
+		redactPiiFields(value);
 	}
 
 	/**
@@ -564,7 +657,8 @@ public class RestHelper {
 			throws RestServiceException {
 		try {
 			mosipLogger.error(IdRepoSecurityManager.getUser(), CLASS_REST_HELPER,
-					"request failed with status code :" + e.getStatusCode().value(), "\n\n" + e.getResponseBodyAsString());
+					"request failed with status code :" + e.getStatusCode().value(),
+					"HttpStatus " + e.getStatusCode().value());
 			if (e.getStatusCode().is4xxClientError()) {
 				if (e.getStatusCode().value() == HttpStatus.UNAUTHORIZED.value()) {
 					List<ServiceError> errorList = ExceptionUtils.getServiceErrorList(e.getResponseBodyAsString());

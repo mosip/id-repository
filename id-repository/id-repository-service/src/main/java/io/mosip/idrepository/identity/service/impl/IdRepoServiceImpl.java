@@ -1197,8 +1197,9 @@ public class IdRepoServiceImpl implements IdRepoService<IdRequestDTO, Uin> {
 	/**
 	 * Logs why the merge in {@link #updateJsonObject} did not converge.
 	 * <p>
-	 * Paths and counts go to ERROR. Request and merged stored values of the attributes named in
-	 * the diff go to DEBUG only, because they can hold personal data.
+	 * Only attribute names and value <em>shapes</em> are logged (Pre-Reg-style: no demographic
+	 * values). The raw {@link JSONCompareResult#getMessage()} is used only to select keys and
+	 * is not written to the log.
 	 * </p>
 	 *
 	 * @param uinHash          salted UIN hash of the identity being updated
@@ -1213,7 +1214,6 @@ public class IdRepoServiceImpl implements IdRepoService<IdRequestDTO, Uin> {
 		String message = comparisonResult.getMessage();
 		mosipLogger.error(IdRepoSecurityManager.getUser(), ID_REPO_SERVICE_IMPL, "updateJsonObject",
 				"Comparison still failing after all update passes for uinHash: " + uinHash
-						+ " - remaining diff: " + message
 						+ " - fieldFailures: " + describeFailures(comparisonResult.getFieldFailures())
 						+ " - fieldMissing: " + describeFailures(comparisonResult.getFieldMissing())
 						+ " - fieldUnexpected: " + describeFailures(comparisonResult.getFieldUnexpected())
@@ -1225,16 +1225,10 @@ public class IdRepoServiceImpl implements IdRepoService<IdRequestDTO, Uin> {
 		keys.addAll(dbMap.keySet());
 		keys.stream()
 				.filter(key -> Pattern.compile("(^|[\\s.;])" + Pattern.quote(key) + "[\\[.:]").matcher(message).find())
-				.forEach(key -> {
-					Object requestValue = inputMap.get(key);
-					Object storedValue = dbMap.get(key);
-					mosipLogger.error(IdRepoSecurityManager.getUser(), ID_REPO_SERVICE_IMPL, "updateJsonObject",
-							"Diff attribute '" + key + "' - request: " + describeShape(requestValue)
-									+ ", merged stored: " + describeShape(storedValue));
-					mosipLogger.debug(IdRepoSecurityManager.getUser(), ID_REPO_SERVICE_IMPL, "updateJsonObject",
-							"Diff attribute '" + key + "' - request value: " + requestValue
-									+ " | merged stored value: " + storedValue);
-				});
+				.forEach(key -> mosipLogger.error(IdRepoSecurityManager.getUser(), ID_REPO_SERVICE_IMPL,
+						"updateJsonObject",
+						"Diff attribute '" + key + "' - request: " + describeShape(inputMap.get(key))
+								+ ", merged stored: " + describeShape(dbMap.get(key))));
 	}
 
 	/**

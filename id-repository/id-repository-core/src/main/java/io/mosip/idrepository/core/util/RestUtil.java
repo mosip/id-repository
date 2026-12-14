@@ -38,8 +38,8 @@ import io.mosip.kernel.core.logger.spi.Logger;
  *
  * <h2>Failure policy</h2>
  * <p>
- * Malformed JSON is logged (body abbreviated) and treated as “no errors” /
- * empty list — callers must not assume parse failure means a successful remote call.
+ * Malformed JSON is logged with body length only (no payload) and treated as
+ * “no errors” / empty list — callers must not assume parse failure means a successful remote call.
  * </p>
  *
  * <h2>Usage</h2>
@@ -95,8 +95,8 @@ public final class RestUtil {
 											&& (entry.getValue() instanceof List && !((List<?>)entry.getValue()).isEmpty()))
 						.findAny();
 		} catch (IOException e) {
-			mosipLogger.warn("Failed to parse error response (body="
-					+ abbreviate(response, 500) + "): " + ExceptionUtils.getStackTrace(e));
+			mosipLogger.warn("Failed to parse error response (bodyLen="
+					+ (response == null ? 0 : response.length()) + "): " + e.getMessage());
 			return Optional.empty();
 		}
 	}
@@ -126,8 +126,9 @@ public final class RestUtil {
 				return List.of(new ServiceError((String)errorMap.get("errorCode"), (String)errorMap.get("message")));
 			}
 		} catch (IOException e) {
-			mosipLogger.warn("Failed to parse error response (body="
-					+ abbreviate(responseBodyAsString, 500) + "): " + ExceptionUtils.getStackTrace(e));
+			mosipLogger.warn("Failed to parse error response (bodyLen="
+					+ (responseBodyAsString == null ? 0 : responseBodyAsString.length()) + "): "
+					+ e.getMessage());
 			return Collections.emptyList();
 		}
 		
@@ -159,26 +160,9 @@ public final class RestUtil {
 											&& !Objects.isNull(entry.getValue()) 
 											&& (entry.getValue() instanceof List && !((List<?>)entry.getValue()).isEmpty()));
 		} catch (IOException e) {
-			mosipLogger.warn("Failed to parse error response (body="
-					+ abbreviate(response, 500) + "): " + ExceptionUtils.getStackTrace(e));
+			mosipLogger.warn("Failed to parse error response (bodyLen="
+					+ (response == null ? 0 : response.length()) + "): " + e.getMessage());
 			return false;
 		}
-	}
-
-	/**
-	 * Truncates {@code text} for safe logging when response bodies are large.
-	 *
-	 * @param text   raw text; may be {@code null}
-	 * @param maxLen maximum characters to keep before appending a truncation marker
-	 * @return abbreviated text, {@code "null"}, or the original string when short enough
-	 */
-	private static String abbreviate(String text, int maxLen) {
-		if (text == null) {
-			return "null";
-		}
-		if (text.length() <= maxLen) {
-			return text;
-		}
-		return text.substring(0, maxLen) + "... <truncated len=" + text.length() + ">";
 	}
 }

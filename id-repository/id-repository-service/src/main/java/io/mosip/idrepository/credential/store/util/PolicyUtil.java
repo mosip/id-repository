@@ -155,18 +155,20 @@ public class PolicyUtil {
 			if (e.getCause() instanceof HttpClientErrorException httpClientException
 					&& httpClientException.getStatusCode().value() == HttpStatus.FORBIDDEN.value()) {
 				LOGGER.error(IdRepoSecurityManager.getUser(), LoggerFileConstant.REQUEST_ID.toString(), requestId,
-						"PMS returned 403 KER-ATH-403 — partnermanager rejected the service-account Bearer token. Body: "
-								+ httpClientException.getResponseBodyAsString());
+						"PMS returned 403 KER-ATH-403 — partnermanager rejected the service-account Bearer token. HttpStatus "
+								+ httpClientException.getStatusCode().value());
 			} else {
 				LOGGER.error(IdRepoSecurityManager.getUser(), LoggerFileConstant.REQUEST_ID.toString(), requestId,
 						"error with error message" + ExceptionUtils.getStackTrace(e));
 			}
 			if (e.getCause() instanceof HttpClientErrorException) {
 				HttpClientErrorException httpClientException = (HttpClientErrorException) e.getCause();
-				throw new ApiNotAccessibleException(httpClientException.getResponseBodyAsString());
+				throw new ApiNotAccessibleException(
+						"PMS HTTP " + httpClientException.getStatusCode().value());
 			} else if (e.getCause() instanceof HttpServerErrorException) {
 				HttpServerErrorException httpServerException = (HttpServerErrorException) e.getCause();
-				throw new ApiNotAccessibleException(httpServerException.getResponseBodyAsString());
+				throw new ApiNotAccessibleException(
+						"PMS HTTP " + httpServerException.getStatusCode().value());
 			} else {
 				throw new PolicyException(e);
 			}
@@ -256,10 +258,12 @@ public class PolicyUtil {
 				if (httpClientException.getStatusCode() == HttpStatus.NOT_FOUND) {
 					return null;
 				}
-				throw new ApiNotAccessibleException(httpClientException.getResponseBodyAsString());
+				throw new ApiNotAccessibleException(
+						"PMS HTTP " + httpClientException.getStatusCode().value());
 			} else if (e.getCause() instanceof HttpServerErrorException) {
 				HttpServerErrorException httpServerException = (HttpServerErrorException) e.getCause();
-				throw new ApiNotAccessibleException(httpServerException.getResponseBodyAsString());
+				throw new ApiNotAccessibleException(
+						"PMS HTTP " + httpServerException.getStatusCode().value());
 			} else {
 				throw new PartnerException(e);
 			}

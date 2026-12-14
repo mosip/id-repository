@@ -17,6 +17,7 @@ import io.mosip.idrepository.core.logger.IdRepoLogger;
 import io.mosip.idrepository.core.security.IdRepoSecurityManager;
 import io.mosip.idrepository.core.spi.IdRepoDraftService;
 import io.mosip.idrepository.core.util.DataValidationUtil;
+import io.mosip.idrepository.core.util.GenericUtil;
 import io.mosip.idrepository.identity.dto.CreateDraftV2RequestDto;
 import io.mosip.idrepository.identity.dto.UpdateDraftUinDataRequestDto;
 import io.mosip.idrepository.identity.validator.IdRequestValidator;
@@ -643,7 +644,8 @@ public class IdRepoDraftController {
 		boolean ok = serviceEndNanos != 0L;
 		long serviceMs = TimeUnit.NANOSECONDS.toMillis((ok ? serviceEndNanos : auditStartNanos) - validatedNanos);
 		mosipLogger.info(IdRepoSecurityManager.getUser(), ID_REPO_DRAFT_CONTROLLER, method,
-				label + " regId=" + registrationId + " outcome=" + (ok ? "OK" : "FAILED")
+				label + " regId=" + GenericUtil.maskIdentifier(registrationId)
+						+ " outcome=" + (ok ? "OK" : "FAILED")
 						+ " validateMs=" + TimeUnit.NANOSECONDS.toMillis(validatedNanos - startNanos)
 						+ " serviceMs=" + serviceMs
 						+ " auditMs=" + TimeUnit.NANOSECONDS.toMillis(endNanos - auditStartNanos)

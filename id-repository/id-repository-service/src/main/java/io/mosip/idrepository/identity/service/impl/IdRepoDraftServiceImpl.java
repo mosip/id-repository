@@ -71,6 +71,7 @@ import io.mosip.idrepository.core.logger.IdRepoLogger;
 import io.mosip.idrepository.core.security.IdRepoSecurityManager;
 import io.mosip.idrepository.core.spi.IdRepoDraftService;
 import io.mosip.idrepository.core.util.DataValidationUtil;
+import io.mosip.idrepository.core.util.GenericUtil;
 import io.mosip.idrepository.identity.entity.Uin;
 import io.mosip.idrepository.identity.entity.UinBiometric;
 import io.mosip.idrepository.identity.entity.UinBiometricDraft;
@@ -249,7 +250,7 @@ public class IdRepoDraftServiceImpl extends IdRepoServiceImpl
 								|| uinDraftRepo.existsByRegId(registrationId)));
 				if (exists) {
 					idrepoDraftLogger.error(IdRepoSecurityManager.getUser(), ID_REPO_DRAFT_SERVICE_IMPL,
-							CREATE_DRAFT, "RID ALREADY EXIST | regId=" + registrationId);
+							CREATE_DRAFT, "RID ALREADY EXIST | regId=" + GenericUtil.maskIdentifier(registrationId));
 					throw new IdRepoAppException(RECORD_EXISTS);
 				}
 			}
@@ -343,7 +344,7 @@ public class IdRepoDraftServiceImpl extends IdRepoServiceImpl
 			steps.step("lookup");
 			if (Objects.isNull(draftSnapshot)) {
 				idrepoDraftLogger.error(IdRepoSecurityManager.getUser(), ID_REPO_DRAFT_SERVICE_IMPL,
-						UPDATE_DRAFT, "RID NOT FOUND IN DB | regId=" + registrationId);
+						UPDATE_DRAFT, "RID NOT FOUND IN DB | regId=" + GenericUtil.maskIdentifier(registrationId));
 				throw new IdRepoAppException(NO_RECORD_FOUND);
 			}
 
@@ -403,7 +404,7 @@ public class IdRepoDraftServiceImpl extends IdRepoServiceImpl
 			throw new IdRepoAppException(DATABASE_ACCESS_ERROR, e);
 		} finally {
 			steps.log(idrepoDraftLogger, ID_REPO_DRAFT_SERVICE_IMPL, UPDATE_DRAFT, "UPDATE_DRAFT_TIMING",
-					"regId=" + registrationId, ok);
+					"regId=" + GenericUtil.maskIdentifier(registrationId), ok);
 		}
 
 		return constructIdResponse(null, DRAFTED, null, null);
@@ -432,7 +433,7 @@ public class IdRepoDraftServiceImpl extends IdRepoServiceImpl
 				Optional<UinDraft> uinDraft = uinDraftRepo.findByRegId(regId);
 				if (uinDraft.isEmpty()) {
 					idrepoDraftLogger.error(IdRepoSecurityManager.getUser(), ID_REPO_DRAFT_SERVICE_IMPL,
-							PUBLISH_DRAFT, DRAFT_RECORD_NOT_FOUND + " | regId=" + regId);
+							PUBLISH_DRAFT, DRAFT_RECORD_NOT_FOUND + " | regId=" + GenericUtil.maskIdentifier(regId));
 					throw new IdRepoAppUncheckedException(NO_RECORD_FOUND);
 				}
 				UinDraft loaded = uinDraft.get();
@@ -491,7 +492,7 @@ public class IdRepoDraftServiceImpl extends IdRepoServiceImpl
 			throw e;
 		} finally {
 			steps.log(idrepoDraftLogger, ID_REPO_DRAFT_SERVICE_IMPL, PUBLISH_DRAFT, "PUBLISH_DRAFT_TIMING",
-					"regId=" + regId, ok);
+					"regId=" + GenericUtil.maskIdentifier(regId), ok);
 			credentialStatusManager.runPendingAfterIdentityCommit();
 		}
 	}
@@ -549,7 +550,7 @@ public class IdRepoDraftServiceImpl extends IdRepoServiceImpl
 		try {
 			if (!uinDraftRepo.existsByRegId(regId)) {
 				idrepoDraftLogger.error(IdRepoSecurityManager.getUser(), ID_REPO_DRAFT_SERVICE_IMPL,
-						DISCARD_DRAFT, "RID NOT FOUND IN DB | regId=" + regId);
+						DISCARD_DRAFT, "RID NOT FOUND IN DB | regId=" + GenericUtil.maskIdentifier(regId));
 				throw new IdRepoAppException(NO_RECORD_FOUND);
 			}
 			uinDraftRepo.deleteByRegId(regId);
@@ -577,7 +578,7 @@ public class IdRepoDraftServiceImpl extends IdRepoServiceImpl
 		try {
 			if (!uinDraftRepo.existsByRegId(regId)) {
 				idrepoDraftLogger.error(IdRepoSecurityManager.getUser(), ID_REPO_DRAFT_SERVICE_IMPL,
-						DISCARD_DRAFT, "RID NOT FOUND IN DB | regId=" + regId);
+						DISCARD_DRAFT, "RID NOT FOUND IN DB | regId=" + GenericUtil.maskIdentifier(regId));
 				throw new IdRepoAppException(NO_RECORD_FOUND);
 			}
 			cleanupDraft(regId);
@@ -628,7 +629,7 @@ public class IdRepoDraftServiceImpl extends IdRepoServiceImpl
 			Optional<UinDraft> uinDraft = loadDraftWithChildren(regId);
 			if (uinDraft.isEmpty()) {
 				idrepoDraftLogger.error(IdRepoSecurityManager.getUser(), ID_REPO_DRAFT_SERVICE_IMPL,
-						GET_DRAFT, DRAFT_RECORD_NOT_FOUND + " | regId=" + regId);
+						GET_DRAFT, DRAFT_RECORD_NOT_FOUND + " | regId=" + GenericUtil.maskIdentifier(regId));
 				throw new IdRepoAppException(NO_RECORD_FOUND);
 			}
 
@@ -679,7 +680,7 @@ public class IdRepoDraftServiceImpl extends IdRepoServiceImpl
 			Optional<UinDraft> uinDraft = loadDraftWithChildren(regId);
 			if (uinDraft.isEmpty()) {
 				idrepoDraftLogger.error(IdRepoSecurityManager.getUser(), ID_REPO_DRAFT_SERVICE_IMPL,
-						GET_DRAFT, DRAFT_RECORD_NOT_FOUND + " | regId=" + regId);
+						GET_DRAFT, DRAFT_RECORD_NOT_FOUND + " | regId=" + GenericUtil.maskIdentifier(regId));
 				throw new IdRepoAppException(NO_RECORD_FOUND);
 			}
 
@@ -740,7 +741,7 @@ public class IdRepoDraftServiceImpl extends IdRepoServiceImpl
 			Optional<UinDraft> draftOpt = loadDraftWithChildren(registrationId);
 			if (draftOpt.isEmpty()) {
 				idrepoDraftLogger.error(IdRepoSecurityManager.getUser(), ID_REPO_DRAFT_SERVICE_IMPL,
-						GET_DRAFT, DRAFT_RECORD_NOT_FOUND + " | regId=" + registrationId);
+						GET_DRAFT, DRAFT_RECORD_NOT_FOUND + " | regId=" + GenericUtil.maskIdentifier(registrationId));
 				throw new IdRepoAppException(NO_RECORD_FOUND);
 			}
 			extractBiometricsDraft(extractionFormats, draftOpt.get());
@@ -832,7 +833,7 @@ public class IdRepoDraftServiceImpl extends IdRepoServiceImpl
 		try {
 			if (uinDraftRepo.existsByRegId(registrationId)) {
 				idrepoDraftLogger.error(IdRepoSecurityManager.getUser(), ID_REPO_DRAFT_SERVICE_IMPL,
-						CREATE_DRAFT, "RID ALREADY EXIST | regId=" + registrationId);
+						CREATE_DRAFT, "RID ALREADY EXIST | regId=" + GenericUtil.maskIdentifier(registrationId));
 				throw new IdRepoAppException(RECORD_EXISTS);
 			}
 
@@ -842,7 +843,7 @@ public class IdRepoDraftServiceImpl extends IdRepoServiceImpl
 			if (super.uinHistoryRepo.existsByRegId(registrationId)) {
 				if (!super.uinRepo.existsByRegId(registrationId)) {
 					idrepoDraftLogger.error(IdRepoSecurityManager.getUser(), ID_REPO_DRAFT_SERVICE_IMPL,
-							CREATE_DRAFT, "REQUESTED RID IS OLDER THAN THE LATEST PROCESSED RID | regId=" + registrationId);
+							CREATE_DRAFT, "REQUESTED RID IS OLDER THAN THE LATEST PROCESSED RID | regId=" + GenericUtil.maskIdentifier(registrationId));
 					throw new IdRepoAppException(RID_OLDER_THAN_LATEST_PROCESSED);
 				}
 			}
@@ -940,7 +941,7 @@ public class IdRepoDraftServiceImpl extends IdRepoServiceImpl
 		// with its existing UIN, as long as it is the latest RID applied (checked below).
 		if (uinDraftRepo.existsByRegId(registrationId)) {
 			idrepoDraftLogger.error(IdRepoSecurityManager.getUser(), ID_REPO_DRAFT_SERVICE_IMPL,
-					CREATE_DRAFT, "RID ALREADY EXIST | regId=" + registrationId);
+					CREATE_DRAFT, "RID ALREADY EXIST | regId=" + GenericUtil.maskIdentifier(registrationId));
 			throw new IdRepoAppException(RECORD_EXISTS);
 		}
 
@@ -952,7 +953,8 @@ public class IdRepoDraftServiceImpl extends IdRepoServiceImpl
 		boolean alreadyProcessed = super.uinHistoryRepo.existsByRegId(registrationId);
 		if (alreadyProcessed && !super.uinRepo.existsByRegId(registrationId)) {
 			idrepoDraftLogger.error(IdRepoSecurityManager.getUser(), ID_REPO_DRAFT_SERVICE_IMPL,
-					CREATE_DRAFT, "REQUESTED RID IS OLDER THAN THE LATEST PROCESSED RID | regId=" + registrationId);
+					CREATE_DRAFT, "REQUESTED RID IS OLDER THAN THE LATEST PROCESSED RID | regId="
+							+ GenericUtil.maskIdentifier(registrationId));
 			throw new IdRepoAppException(RID_OLDER_THAN_LATEST_PROCESSED);
 		}
 
@@ -962,7 +964,7 @@ public class IdRepoDraftServiceImpl extends IdRepoServiceImpl
 			liveUin = loadLiveUinByRegId(registrationId);
 			if (liveUin == null) {
 				idrepoDraftLogger.error(IdRepoSecurityManager.getUser(), ID_REPO_DRAFT_SERVICE_IMPL,
-						CREATE_DRAFT, "UIN NOT FOUND FOR REPROCESS | regId=" + registrationId);
+						CREATE_DRAFT, "UIN NOT FOUND FOR REPROCESS | regId=" + GenericUtil.maskIdentifier(registrationId));
 				throw new IdRepoAppException(NO_RECORD_FOUND);
 			}
 			uin = decryptUin(liveUin.getUin(), liveUin.getUinHash());
@@ -977,7 +979,7 @@ public class IdRepoDraftServiceImpl extends IdRepoServiceImpl
 			// uin_draft.uin_hash is unique: only one open draft per UIN.
 			if (uinDraftRepo.existsByUinHash(uinHash)) {
 				idrepoDraftLogger.error(IdRepoSecurityManager.getUser(), ID_REPO_DRAFT_SERVICE_IMPL,
-						CREATE_DRAFT, "UIN ALREADY HAS A DRAFT | regId=" + registrationId);
+						CREATE_DRAFT, "UIN ALREADY HAS A DRAFT | regId=" + GenericUtil.maskIdentifier(registrationId));
 				throw new IdRepoAppException(RECORD_EXISTS);
 			}
 		}
@@ -1132,7 +1134,7 @@ public class IdRepoDraftServiceImpl extends IdRepoServiceImpl
 			Optional<UinDraft> uinDraftOpt = uinDraftRepo.findByRegId(registrationId);
 			if (uinDraftOpt.isEmpty()) {
 				idrepoDraftLogger.error(IdRepoSecurityManager.getUser(), ID_REPO_DRAFT_SERVICE_IMPL,
-						UPDATE_DRAFT, "RID NOT FOUND IN DB | regId=" + registrationId);
+						UPDATE_DRAFT, "RID NOT FOUND IN DB | regId=" + GenericUtil.maskIdentifier(registrationId));
 				throw new IdRepoAppException(NO_RECORD_FOUND);
 			}
 			UinDraft draft = uinDraftOpt.get();
@@ -1141,7 +1143,7 @@ public class IdRepoDraftServiceImpl extends IdRepoServiceImpl
 			// that update has not happened; backfill would otherwise NPE while reading it.
 			if (draft.getUinData() == null) {
 				idrepoDraftLogger.error(IdRepoSecurityManager.getUser(), ID_REPO_DRAFT_SERVICE_IMPL,
-						UPDATE_DRAFT, "UPDATE DRAFT NOT CALLED BEFORE STAMPING | regId=" + registrationId);
+						UPDATE_DRAFT, "UPDATE DRAFT NOT CALLED BEFORE STAMPING | regId=" + GenericUtil.maskIdentifier(registrationId));
 				throw new IdRepoAppException(DRAFT_UIN_DATA_NOT_FOUND);
 			}
 
@@ -1150,7 +1152,7 @@ public class IdRepoDraftServiceImpl extends IdRepoServiceImpl
 			Optional<Uin> liveUinOpt = super.uinRepo.findByUinHash(uinHash);
 			if (liveUinOpt.isEmpty()) {
 				idrepoDraftLogger.error(IdRepoSecurityManager.getUser(), ID_REPO_DRAFT_SERVICE_IMPL,
-						UPDATE_DRAFT, "UIN NOT FOUND | regId=" + registrationId);
+						UPDATE_DRAFT, "UIN NOT FOUND | regId=" + GenericUtil.maskIdentifier(registrationId));
 				throw new IdRepoAppException(UIN_NOT_FOUND);
 			}
 			Uin liveUin = liveUinOpt.get();
@@ -1159,7 +1161,7 @@ public class IdRepoDraftServiceImpl extends IdRepoServiceImpl
 			// uinData of a LOST draft before any UIN is known.
 			if (draft.getUinHash() != null && !draft.getUinHash().equals(uinHash)) {
 				idrepoDraftLogger.error(IdRepoSecurityManager.getUser(), ID_REPO_DRAFT_SERVICE_IMPL,
-						UPDATE_DRAFT, "ATTEMPT TO RESTAMP DRAFT WITH A DIFFERENT UIN | regId=" + registrationId);
+						UPDATE_DRAFT, "ATTEMPT TO RESTAMP DRAFT WITH A DIFFERENT UIN | regId=" + GenericUtil.maskIdentifier(registrationId));
 				throw new IdRepoAppException(DRAFT_UIN_HASH_MISMATCH);
 			}
 
@@ -1205,12 +1207,12 @@ public class IdRepoDraftServiceImpl extends IdRepoServiceImpl
 			});
 			if (outcome == DraftStampOutcome.NOT_FOUND) {
 				idrepoDraftLogger.error(IdRepoSecurityManager.getUser(), ID_REPO_DRAFT_SERVICE_IMPL,
-						UPDATE_DRAFT, "RID NOT FOUND IN DB | regId=" + registrationId);
+						UPDATE_DRAFT, "RID NOT FOUND IN DB | regId=" + GenericUtil.maskIdentifier(registrationId));
 				throw new IdRepoAppException(NO_RECORD_FOUND);
 			}
 			if (outcome == DraftStampOutcome.HASH_MISMATCH) {
 				idrepoDraftLogger.error(IdRepoSecurityManager.getUser(), ID_REPO_DRAFT_SERVICE_IMPL,
-						UPDATE_DRAFT, "ATTEMPT TO RESTAMP DRAFT WITH A DIFFERENT UIN | regId=" + registrationId);
+						UPDATE_DRAFT, "ATTEMPT TO RESTAMP DRAFT WITH A DIFFERENT UIN | regId=" + GenericUtil.maskIdentifier(registrationId));
 				throw new IdRepoAppException(DRAFT_UIN_HASH_MISMATCH);
 			}
 			return constructIdResponse(null, DRAFTED, null, null);
@@ -1305,7 +1307,7 @@ public class IdRepoDraftServiceImpl extends IdRepoServiceImpl
 			steps.step("lookup");
 			if (Objects.isNull(draftSnapshot)) {
 				idrepoDraftLogger.error(IdRepoSecurityManager.getUser(), ID_REPO_DRAFT_SERVICE_IMPL,
-						UPDATE_DRAFT, "RID NOT FOUND IN DB | regId=" + registrationId);
+						UPDATE_DRAFT, "RID NOT FOUND IN DB | regId=" + GenericUtil.maskIdentifier(registrationId));
 				throw new IdRepoAppException(NO_RECORD_FOUND);
 			}
 
@@ -1363,7 +1365,7 @@ public class IdRepoDraftServiceImpl extends IdRepoServiceImpl
 			throw new IdRepoAppException(DATABASE_ACCESS_ERROR, e);
 		} finally {
 			steps.log(idrepoDraftLogger, ID_REPO_DRAFT_SERVICE_IMPL, UPDATE_DRAFT, "UPDATE_DRAFT_V2_TIMING",
-					"regId=" + registrationId, ok);
+					"regId=" + GenericUtil.maskIdentifier(registrationId), ok);
 		}
 
 		return constructIdResponse(null, DRAFTED, null, null);
@@ -1480,20 +1482,20 @@ public class IdRepoDraftServiceImpl extends IdRepoServiceImpl
 		Optional<UinDraft> uinDraft = uinDraftRepo.findByRegId(regId);
 		if (uinDraft.isEmpty()) {
 			idrepoDraftLogger.error(IdRepoSecurityManager.getUser(), ID_REPO_DRAFT_SERVICE_IMPL,
-					PUBLISH_DRAFT, DRAFT_RECORD_NOT_FOUND + " | regId=" + regId);
+					PUBLISH_DRAFT, DRAFT_RECORD_NOT_FOUND + " | regId=" + GenericUtil.maskIdentifier(regId));
 			throw new IdRepoAppException(NO_RECORD_FOUND);
 		}
 
 		UinDraft draft = uinDraft.get();
 		if (draft.getUinHash() == null || draft.getUin() == null) {
 			idrepoDraftLogger.error(IdRepoSecurityManager.getUser(), ID_REPO_DRAFT_SERVICE_IMPL,
-					PUBLISH_DRAFT, "UIN details not found in draft | regId=" + regId
+					PUBLISH_DRAFT, "UIN details not found in draft | regId=" + GenericUtil.maskIdentifier(regId)
 							+ " | uinNull=" + (draft.getUin() == null) + " | uinHashNull=" + (draft.getUinHash() == null));
 			throw new IdRepoAppException(DRAFT_UIN_DETAILS_NOT_FOUND);
 		}
 		if (draft.getUinData() == null) {
 			idrepoDraftLogger.error(IdRepoSecurityManager.getUser(), ID_REPO_DRAFT_SERVICE_IMPL,
-					PUBLISH_DRAFT, "UIN details not found in draft — identity data missing | regId=" + regId);
+					PUBLISH_DRAFT, "UIN details not found in draft — identity data missing | regId=" + GenericUtil.maskIdentifier(regId));
 			throw new IdRepoAppException(DRAFT_UIN_DETAILS_NOT_FOUND);
 		}
 		// Load lazy collections while the session is open so they can be used after the read TX.
@@ -1526,7 +1528,7 @@ public class IdRepoDraftServiceImpl extends IdRepoServiceImpl
 			Optional<UinDraft> draftOpt = loadDraftWithChildren(registrationId);
 			if (draftOpt.isEmpty()) {
 				idrepoDraftLogger.error(IdRepoSecurityManager.getUser(), ID_REPO_DRAFT_SERVICE_IMPL,
-						GET_DRAFT, DRAFT_RECORD_NOT_FOUND + " | regId=" + registrationId);
+						GET_DRAFT, DRAFT_RECORD_NOT_FOUND + " | regId=" + GenericUtil.maskIdentifier(registrationId));
 				throw new IdRepoAppException(NO_RECORD_FOUND);
 			}
 			extractBiometricsDraftV2(extractionFormats, draftOpt.get());
@@ -1683,7 +1685,7 @@ public class IdRepoDraftServiceImpl extends IdRepoServiceImpl
 			// and updateJsonObject needs the UIN hash.
 			if (draftToUpdate.getUinHash() == null) {
 				idrepoDraftLogger.error(IdRepoSecurityManager.getUser(), ID_REPO_DRAFT_SERVICE_IMPL,
-						UPDATE_DRAFT, "UIN details not found in draft | regId=" + draftToUpdate.getRegId()
+						UPDATE_DRAFT, "UIN details not found in draft | regId=" + GenericUtil.maskIdentifier(draftToUpdate.getRegId())
 								+ " | uinHashNull=true | hasUinData=" + (draftToUpdate.getUinData() != null));
 				throw new IdRepoAppException(DRAFT_UIN_DETAILS_NOT_FOUND);
 			}
