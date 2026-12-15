@@ -118,6 +118,12 @@ public class CredentialProvider {
 	/** Property path separator for identity attribute mask functions. */
 	private static final String DOT = ".";
 
+	/** Identity list-item key for the language code. */
+	private static final String LANGUAGE = "language";
+
+	/** Identity list-item key for the value. */
+	private static final String VALUE = "value";
+
 	/** Encrypts sharable attribute values with partner PIN when policy requires encryption. */
 	@Autowired
 	private EncryptionUtil encryptionUtil;
@@ -807,10 +813,57 @@ public class CredentialProvider {
 		}else if (isFullAddressAttribute(attribute) ) {
 			List<String> identityAttributesList = attributeFormat==null?List.of():Arrays.asList(attributeFormat.split(","));
 			formattedObject = formatData(identity, FULLADDRESS, identityAttributesList, source.getFilter());
-		} else if(identity.get(attribute) instanceof List){
-				formattedObject = formatData(identity, attribute, List.of(), source.getFilter());
+		} else if (identity.get(attribute) instanceof List) {
+			List<?> values = (List<?>) identity.get(attribute);
+			// Array handles such as email: [{value, tags}] carry no language. Send them
+			// value-only (no "language" key, tags dropped) so IDA reads them like a
+			// plain-string attribute, and every value is kept.
+			formattedObject = isLanguageNeutralList(values)
+					? toValueOnlyArray(values)
+					: formatData(identity, attribute, List.of(), source.getFilter());
 		}
 		return formattedObject;
+	}
+
+	/**
+	 * Checks whether a list attribute has no language on any item, as with array
+	 * handles ({@code [{value, tags}]}).
+	 *
+	 * @param values list value of an identity attribute
+	 * @return {@code true} when every item is a map with no (or a null) {@code language}
+	 */
+	private static boolean isLanguageNeutralList(List<?> values) {
+		if (values == null || values.isEmpty()) {
+			return false;
+		}
+		for (Object item : values) {
+			if (!(item instanceof Map) || ((Map<?, ?>) item).get(LANGUAGE) != null) {
+				return false;
+			}
+		}
+		return true;
+	}
+
+	/**
+	 * Builds {@code [{"value": v1}, {"value": v2}, ...]} from a language-neutral list,
+	 * keeping every non-blank value in order. A {@code language} key is not written,
+	 * because IDA would store a null language as the string {@code "null"}.
+	 *
+	 * @param values language-neutral list value of an identity attribute
+	 * @return value-only JSON array
+	 */
+	@SuppressWarnings("unchecked")
+	private static JSONArray toValueOnlyArray(List<?> values) {
+		JSONArray array = new JSONArray();
+		for (Object item : values) {
+			Object value = ((Map<?, ?>) item).get(VALUE);
+			if (value != null && !String.valueOf(value).isBlank()) {
+				JSONObject entry = new JSONObject();
+				entry.put(VALUE, String.valueOf(value));
+				array.add(entry);
+			}
+		}
+		return array;
 	}
 
 	/**
