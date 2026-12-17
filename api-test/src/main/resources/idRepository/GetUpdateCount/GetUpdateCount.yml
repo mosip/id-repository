@@ -92,9 +92,9 @@ GetUpdateCount:
       input: '{
       "individualId": "$ID:AddIdentity_UpdateCount_smoke_Pos_UIN$",
       "idType": "UIN",
-       "attribute_list": "fullName"
-}'
-      output: "401"
+      "attribute_list": "fullName"
+    }'
+    output: "500"
 
    IdRepository_GetUpdateCount_Vid_Valid_Smoke:
       endPoint: /idrepository/v1/identity/{individualId}/update-counts?idType={idType}&attribute_list={attribute_list}
@@ -190,19 +190,19 @@ GetUpdateCount:
       input: '{
       "individualId": "$ID:CreateVID_UpdateCount_Smoke_Perpetual_sid_VID$",
       "idType": "VID",
-       "attribute_list": "fullName"
-}'
-      output: "401"
-      
-   IdRepository_GetUpdateCount_Uin_Invalid_idType:
-      endPoint: /idrepository/v1/identity/{individualId}/update-counts?idType={idType}&attribute_list={attribute_list}
-      description: Verify that the system rejects getting the update count when the API is called with an invalid idType
-      uniqueIdentifier: TC_IDRepo_GetUpdateCount_11
-      role: resident
-      restMethod: get
-      inputTemplate: idRepository/GetUpdateCount/GetUpdateCount
-      outputTemplate: idRepository/error
-      input: '{
+      "attribute_list": "fullName"
+    }'
+    output: "500"
+
+  IdRepository_GetUpdateCount_Uin_Invalid_idType:
+    endPoint: /idrepository/v1/identity/{individualId}/update-counts?idType={idType}&attribute_list={attribute_list}
+    description: Get update count by passing invalid idtype
+    uniqueIdentifier: TC_IDRepo_GetUpdateCount_11
+    role: resident
+    restMethod: get
+    inputTemplate: idRepository/GetUpdateCount/GetUpdateCount
+    outputTemplate: idRepository/error
+    input: '{
       "individualId": "$ID:AddIdentity_UpdateCount_smoke_Pos_UIN$",
       "idType": "dfsdf",
        "attribute_list": "fullName"

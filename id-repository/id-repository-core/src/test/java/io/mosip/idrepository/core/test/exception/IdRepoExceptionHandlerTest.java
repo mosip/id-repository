@@ -1,10 +1,12 @@
 package io.mosip.idrepository.core.test.exception;
 
 import static org.junit.Assert.assertEquals;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import java.nio.file.AccessDeniedException;
 import java.time.format.DateTimeParseException;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -13,46 +15,37 @@ import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
-import org.springframework.boot.context.properties.ConfigurationProperties;
-import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
-import org.springframework.context.annotation.Import;
-import org.springframework.http.HttpMethod;
-import org.springframework.http.HttpStatus;
-import org.springframework.http.ResponseEntity;
-import org.springframework.http.converter.HttpMessageNotReadableException;
-import org.springframework.mock.web.MockHttpServletRequest;
-import org.springframework.test.context.ActiveProfiles;
-import org.springframework.test.context.ContextConfiguration;
-import org.springframework.test.context.TestContext;
-import org.springframework.test.context.junit4.SpringRunner;
-import org.springframework.test.util.ReflectionTestUtils;
-import org.springframework.validation.Errors;
-import org.springframework.web.HttpMediaTypeNotSupportedException;
-import org.springframework.web.context.WebApplicationContext;
-import org.springframework.web.context.request.ServletWebRequest;
-import org.springframework.web.context.request.WebRequest;
+import org.mockito.junit.MockitoJUnitRunner;
 
 import com.fasterxml.jackson.databind.exc.InvalidFormatException;
 
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import io.mosip.idrepository.core.constant.IdRepoErrorConstants;
 import io.mosip.idrepository.core.dto.IdResponseDTO;
 import io.mosip.idrepository.core.exception.AuthenticationException;
 import io.mosip.idrepository.core.exception.IdRepoAppException;
 import io.mosip.idrepository.core.exception.IdRepoAppUncheckedException;
 import io.mosip.idrepository.core.exception.IdRepoExceptionHandler;
-import io.mosip.idrepository.core.util.EnvUtil;
+import io.mosip.idrepository.core.test.support.TestEnvSupport;
 import io.mosip.kernel.core.exception.ServiceError;
+import org.springframework.http.HttpInputMessage;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.validation.Errors;
+import org.springframework.web.HttpMediaTypeNotSupportedException;
+import org.springframework.web.context.request.ServletWebRequest;
+import org.springframework.web.context.request.WebRequest;
 
 /**
  * The Class IdRepoExceptionHandlerTest.
  *
  * @author Manoj SP
  */
-@RunWith(SpringRunner.class)
-@ContextConfiguration(classes = { TestContext.class, WebApplicationContext.class })
-@WebMvcTest @Import(EnvUtil.class)
-@ActiveProfiles("test")
-@ConfigurationProperties("mosip.idrepo.identity")
+@RunWith(MockitoJUnitRunner.class)
 public class IdRepoExceptionHandlerTest {
 
 	private Map<String, String> id;
@@ -81,6 +74,13 @@ public class IdRepoExceptionHandlerTest {
 	 */
 	@Before
 	public void before() {
+		TestEnvSupport.initEnvUtil(TestEnvSupport.loadTestEnvironment());
+		id = new HashMap<>();
+		id.put("read", "mosip.id.read");
+		id.put("create", "mosip.id.create");
+		id.put("update", "mosip.id.update");
+		id.put("deactivate", "mosip.vid.deactivate");
+		id.put("regenerate", "mosip.vid.regenerate");
 		ReflectionTestUtils.setField(handler, "id", id);
 	}
 
@@ -97,6 +97,48 @@ public class IdRepoExceptionHandlerTest {
 		errorCode.forEach(e -> {
 			assertEquals(IdRepoErrorConstants.UNKNOWN_ERROR.getErrorCode(), e.getErrorCode());
 			assertEquals(IdRepoErrorConstants.UNKNOWN_ERROR.getErrorMessage(), e.getMessage());
+		});
+	}
+
+	@Test
+	public void testHandleInvalidIdException() {
+		when(request.getHttpMethod()).thenReturn(HttpMethod.GET);
+		ResponseEntity<Object> responseEntity = ReflectionTestUtils.invokeMethod(handler, "handleInvalidIdException",
+				new io.mosip.kernel.core.idvalidator.exception.InvalidIDException("KER-IDV-004", "Invalid VID"),
+				request);
+		IdResponseDTO response = (IdResponseDTO) responseEntity.getBody();
+		List<ServiceError> errorCode = response.getErrors();
+		errorCode.forEach(e -> {
+			assertEquals(IdRepoErrorConstants.INVALID_INPUT_PARAMETER.getErrorCode(), e.getErrorCode());
+			assertEquals(String.format(IdRepoErrorConstants.INVALID_INPUT_PARAMETER.getErrorMessage(), "id"),
+					e.getMessage());
+		});
+	}
+
+	@Test
+	public void testHandleNumberFormatException() {
+		when(request.getHttpMethod()).thenReturn(HttpMethod.GET);
+		ResponseEntity<Object> responseEntity = ReflectionTestUtils.invokeMethod(handler, "handleNumberFormatException",
+				new NumberFormatException("For input string: \"3ds\""), request);
+		IdResponseDTO response = (IdResponseDTO) responseEntity.getBody();
+		List<ServiceError> errorCode = response.getErrors();
+		errorCode.forEach(e -> {
+			assertEquals(IdRepoErrorConstants.INVALID_INPUT_PARAMETER.getErrorCode(), e.getErrorCode());
+			assertEquals(String.format(IdRepoErrorConstants.INVALID_INPUT_PARAMETER.getErrorMessage(), "id"),
+					e.getMessage());
+		});
+	}
+
+	@Test
+	public void testHandleAllExceptionsNumberFormatRootCause() {
+		when(request.getHttpMethod()).thenReturn(HttpMethod.GET);
+		RuntimeException wrapped = new RuntimeException("salt key", new NumberFormatException("For input string: \"3ds\""));
+		ResponseEntity<Object> responseEntity = ReflectionTestUtils.invokeMethod(handler, "handleAllExceptions",
+				wrapped, request);
+		IdResponseDTO response = (IdResponseDTO) responseEntity.getBody();
+		List<ServiceError> errorCode = response.getErrors();
+		errorCode.forEach(e -> {
+			assertEquals(IdRepoErrorConstants.INVALID_INPUT_PARAMETER.getErrorCode(), e.getErrorCode());
 		});
 	}
 
@@ -125,8 +167,9 @@ public class IdRepoExceptionHandlerTest {
 	@Test
 	public void testHandleExceptionInternal_HttpMessageNotReadableException() {
 		WebRequest request = new ServletWebRequest(new MockHttpServletRequest("POST", "deactivate"));
-		HttpMessageNotReadableException httpMessageNotReadableException = new HttpMessageNotReadableException("",
-				new DateTimeParseException("", "", 0));
+		HttpInputMessage httpInputMessage = mock(HttpInputMessage.class);
+		HttpMessageNotReadableException httpMessageNotReadableException = new HttpMessageNotReadableException(
+				"invalid body", new DateTimeParseException("invalid", "", 0), httpInputMessage);
 		Class<? extends Throwable> class1 = httpMessageNotReadableException.getCause().getClass();
 		class1.isAssignableFrom(InvalidFormatException.class);
 		ResponseEntity<Object> handleExceptionInternal = ReflectionTestUtils.invokeMethod(handler,
@@ -155,6 +198,18 @@ public class IdRepoExceptionHandlerTest {
 			assertEquals(IdRepoErrorConstants.INVALID_REQUEST.getErrorCode(), e.getErrorCode());
 			assertEquals(IdRepoErrorConstants.INVALID_REQUEST.getErrorMessage(), e.getMessage());
 		});
+	}
+
+	@Test
+	public void testHandleIdAppExceptionRecordsMicrometerCounter() {
+		SimpleMeterRegistry registry = new SimpleMeterRegistry();
+		ReflectionTestUtils.setField(handler, "meterRegistry", registry);
+		when(request.getHttpMethod()).thenReturn(HttpMethod.POST);
+		ResponseEntity<Object> entity = ReflectionTestUtils.invokeMethod(handler, "handleIdAppException",
+				new IdRepoAppException(IdRepoErrorConstants.FILE_STORAGE_ACCESS_ERROR), request);
+		assertEquals(HttpStatus.OK, entity.getStatusCode());
+		assertEquals(1.0, registry.counter("idrepo.api.errors", "code",
+				IdRepoErrorConstants.FILE_STORAGE_ACCESS_ERROR.getErrorCode()).count(), 0.0);
 	}
 
 	/**
