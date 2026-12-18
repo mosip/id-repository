@@ -34,6 +34,24 @@ import io.mosip.testrig.apirig.utils.SecurityXSSException;
 import io.restassured.response.Response;
 
 // Generic PATCH script shared by draft/update/{registrationId} and draft/v2/update/{registrationId}
+
+/**
+ * TestNG script for the draft update APIs:
+ * {@code PATCH /idrepository/v1/identity/draft/update/{registrationId}} ({@code UpdateDraft.yml}) and
+ * {@code PATCH /idrepository/v1/identity/draft/v2/update/{registrationId}} ({@code UpdateDraftV2.yml}).
+ * <p>
+ * Two ways to build the request:
+ * <ul>
+ * <li>No input template, or one containing {@code $LANGNUMBER$}: the body is generated from the
+ * live IdSchema ({@code AdminTestUtil.generateHbsForUpdateDraft()}). The YAML
+ * {@code verifiedAttributes} value (a list of strings or of v2 verification-metadata objects) is
+ * copied into {@code request} unchanged.</li>
+ * <li>An explicit template: rendered as is, then the {@code phone} and {@code email} keys are
+ * renamed to the property names published by the auth actuator.</li>
+ * </ul>
+ * The suite parameter {@code pathParams} (normally {@code registrationId}) moves that field into
+ * the URL.
+ */
 public class UpdateDraft extends IdRepoUtil implements ITest {
 	private static final Logger logger = Logger.getLogger(UpdateDraft.class);
 	protected String testCaseName = "";
