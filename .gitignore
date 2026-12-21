@@ -29,3 +29,25 @@ test.txt
 /.recommenders/
 **/*.iml
 .vscode
+
+# Maven help:effective-pom dumps (not a module POM — one pom.xml per module)
+effective-*-pom.xml
+**/effective-*-pom.xml
+
+# Temporary files
+sanity-test-output.log
+**/jmeter.log
+
+# Accidental CWD leftovers (app writes logs relative to where java is started)
+/wiremock/
+/io/
+
+# Local posttest dumps / host run artifacts (never commit)
+.local/
+
+# Local api-test secrets (copy from api-test/run-local.env.example)
+api-test/.env.local
+.env.local
+
+# Archives (GitHub rejects files > 100 MB)
+*.zip
