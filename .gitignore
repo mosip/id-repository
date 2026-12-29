@@ -51,3 +51,4 @@ api-test/.env.local
 
 # Archives (GitHub rejects files > 100 MB)
 *.zip
+.github/keys/
